@@ -505,7 +505,7 @@ function EntryDetail({ e, all, onFilter, canFilter, onlyTeacher, color, onSaveCo
           <ColorPicker value={color} onSave={(c) => onSaveColor(e.subject_id, c)} />
         </div>
       )}
-      <p className="text-xs text-ink-400">ข้อมูลอ่านอย่างเดียว · มาจากตารางที่ผ่าน Independent Validation</p>
+      <p className="text-xs text-ink-400">ข้อมูลอ่านอย่างเดียว · มาจากตารางที่ผ่านการตรวจซ้ำแล้ว</p>
     </div>
   );
 }

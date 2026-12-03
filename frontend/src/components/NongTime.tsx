@@ -85,7 +85,7 @@ function ProposalPanel({ initial, isAdmin, onChanged }: { initial: Proposal; isA
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-sage-100 pt-3">
           <button className="btn-primary" disabled={busy || !isAdmin} onClick={() => run(() => api.apply(p.id))}><CheckCircle2 size={15} /> Confirm & Apply</button>
           <button className="btn-danger" disabled={busy || !isAdmin} onClick={() => run(() => api.reject(p.id))}>Reject</button>
-          <span className="text-[11px] text-ink-400">Solver ผ่าน · Independent Validator ผ่าน · รอ Admin ยืนยัน</span>
+          <span className="text-[11px] text-ink-400">จัดตารางทดลองผ่าน · ตรวจซ้ำผ่าน · รอผู้ดูแลยืนยัน</span>
         </div>
       )}
       {err && <p className="mt-2 text-xs text-rose-600">{err}</p>}

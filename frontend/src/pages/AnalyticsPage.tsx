@@ -4,7 +4,7 @@ import { Columns, Donut, HBars, Heatmap, Meter, PALETTE } from "../components/ch
 import { ApiErrorState, EmptyState, PageSkeleton, Segmented, StatCard } from "../components/states";
 import { Card, CardHeader, PageHeader, ScoreRing } from "../components/ui";
 import { api } from "../lib/api";
-import { DAY_TH, ROOM_TYPE_TH, cn } from "../lib/meta";
+import { DAY_TH, ROOM_TYPE_TH, cn, statusTh } from "../lib/meta";
 import { usePerms } from "../lib/me";
 import type { AnalyticsData } from "../lib/types4";
 import { useAsync } from "../lib/useAsync";
@@ -41,21 +41,21 @@ function Quality({ d }: { d: AnalyticsData }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="flex flex-col items-center justify-center gap-3 text-center">
-        <ScoreRing value={Math.round(q.total_score ?? 0)} label="Total Score" size={150} />
+        <ScoreRing value={Math.round(q.total_score ?? 0)} label="คะแนนรวม" size={150} />
         <div className={cn("chip", q.hard_passed ? "bg-sage-100 text-sage-800" : "bg-rose-50 text-rose-700")}>
-          {q.hard_passed ? <CheckCircle2 size={12} /> : <CircleX size={12} />} Hard Constraints {q.hard_passed ? "ผ่านทั้งหมด" : "ไม่ผ่าน"}
+          {q.hard_passed ? <CheckCircle2 size={12} /> : <CircleX size={12} />} กฎบังคับ{q.hard_passed ? "ผ่านทั้งหมด" : "ไม่ผ่าน"}
         </div>
-        <p className="text-xs text-ink-400">Solver {q.solver_status ?? "-"} · {q.runtime_seconds != null ? `${q.runtime_seconds.toFixed(1)} วินาที` : ""}</p>
+        <p className="text-xs text-ink-400" title={q.solver_status ?? ""}>ผลการจัด: {statusTh(q.solver_status)} · {q.runtime_seconds != null ? `${q.runtime_seconds.toFixed(1)} วินาที` : ""}</p>
       </Card>
       <Card className="lg:col-span-2" delay={0.05}>
         <CardHeader icon={Gauge} title="ตัวชี้วัดคุณภาพ" />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Meter label="Constraint Satisfaction" value={m.constraint_satisfaction?.pct} />
-          <Meter label="Schedule Compactness" value={q.compactness} />
-          <Meter label="Workload Balance (สัปดาห์)" value={q.workload_balance} />
-          <Meter label="Daily Balance (ครู)" value={q.daily_balance} />
-          <Meter label="Student Gap Score" value={m.student_gap_score} />
-          <Meter label="Practical Block Quality" value={m.practical_block_quality} />
+          <Meter label="ผ่านเงื่อนไข" value={m.constraint_satisfaction?.pct} />
+          <Meter label="คาบเรียนต่อเนื่อง" value={q.compactness} />
+          <Meter label="ภาระครูสมดุล (สัปดาห์)" value={q.workload_balance} />
+          <Meter label="ภาระครูสมดุล (รายวัน)" value={q.daily_balance} />
+          <Meter label="นักเรียนไม่มีคาบว่างคั่น" value={m.student_gap_score} />
+          <Meter label="วิชาปฏิบัติเรียนต่อเนื่อง" value={m.practical_block_quality} />
         </div>
         <div className="mt-4 grid grid-cols-3 gap-3 text-center text-sm">
           <div className="rounded-2xl bg-sage-50 p-3"><div className="text-xl font-extrabold">{q.gap_analysis.group_gaps}</div><div className="text-[11px] text-ink-500">คาบว่างคั่นของกลุ่ม</div></div>
@@ -64,7 +64,7 @@ function Quality({ d }: { d: AnalyticsData }) {
         </div>
       </Card>
       <Card delay={0.08}>
-        <CardHeader icon={CheckCircle2} title="Hard Constraint Status" subtitle={`${q.hard_checks.filter((h) => h.passed).length}/${q.hard_checks.length} ผ่าน`} />
+        <CardHeader icon={CheckCircle2} title="กฎบังคับ (ห้ามผิด)" subtitle={`${q.hard_checks.filter((h) => h.passed).length}/${q.hard_checks.length} ผ่าน`} />
         <ul className="space-y-1.5 text-sm">
           {q.hard_checks.map((h) => (
             <li key={h.id} className="flex items-center gap-2">
@@ -76,7 +76,7 @@ function Quality({ d }: { d: AnalyticsData }) {
         </ul>
       </Card>
       <Card className="lg:col-span-2" delay={0.1}>
-        <CardHeader icon={Gauge} title="Soft Constraint Scores" subtitle={`Soft score ${q.soft_score ?? "-"} (ถ่วงน้ำหนัก)`} />
+        <CardHeader icon={Gauge} title="คะแนนคุณภาพ (ควรทำ)" subtitle={`Soft score ${q.soft_score ?? "-"} (ถ่วงน้ำหนัก)`} />
         <HBars max={100} rows={q.soft_scores.map((s) => ({ label: <span>{s.label} <span className="text-[10px] text-ink-300">{s.id} · w{s.weight}</span></span>, value: s.score }))}
           tone={(v) => (v >= 80 ? "sage" : v >= 60 ? "amber" : "rose")} />
       </Card>
@@ -93,12 +93,12 @@ function Groups({ d }: { d: AnalyticsData }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard icon={GraduationCap} label="กลุ่มเรียน" value={g.summary.groups} />
         <StatCard icon={Gauge} label="เฉลี่ยคาบ/สัปดาห์" value={g.summary.avg_periods_week} />
-        <StatCard icon={Gauge} label="Compactness" value={`${g.summary.compactness}%`} />
+        <StatCard icon={Gauge} label="คาบเรียนต่อเนื่อง" value={`${g.summary.compactness}%`} />
         <StatCard icon={Gauge} label="คาบว่างคั่นรวม" value={g.summary.total_gaps} sub={`${g.summary.groups_with_gaps} กลุ่มมีช่องว่าง`} tone={g.summary.total_gaps ? "amber" : "sage"} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader icon={GraduationCap} title="ชั่วโมงเรียน/สัปดาห์ และ Compactness" />
+          <CardHeader icon={GraduationCap} title="ชั่วโมงเรียน/สัปดาห์ และความต่อเนื่องของคาบ" />
           <div className="overflow-x-auto scrollbar-thin">
             <table className="w-full min-w-[560px] text-sm">
               <thead className="text-left text-xs text-ink-400"><tr><th className="py-2">กลุ่ม</th><th>คาบ</th><th>ชั่วโมง</th><th>วันหนักสุด</th><th>คาบว่างคั่น</th><th>ว่างทั้งสัปดาห์</th><th>Compactness</th></tr></thead>

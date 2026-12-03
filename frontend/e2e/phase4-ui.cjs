@@ -60,7 +60,7 @@ const log = (...a) => console.log(...a);
   await p.goto(B + '/analytics'); await p.waitForSelector('text=Hard Constraint Status'); await shot(p, 'd-analytics-quality');
   for (const t of ['กลุ่มเรียน', 'ครู', 'ห้อง']) { await p.getByRole('tab', { name: t }).first().click(); await shot(p, `d-analytics-${t}`); }
   // history: generate new run via UI, adopt, compare, restore, undo
-  await p.goto(B + '/history'); await p.waitForSelector('text=Version List');
+  await p.goto(B + '/history'); await p.waitForSelector('text=รายการเวอร์ชัน');
   await p.locator('select').first().selectOption('30');
   await p.getByRole('button', { name: 'สร้างตาราง' }).click();
   await p.getByRole('button', { name: 'ใช้เป็นตารางปัจจุบัน' }).first().waitFor({ timeout: 90000 });
@@ -90,7 +90,7 @@ const log = (...a) => console.log(...a);
   // ---------------- viewer desktop
   let v = await page(1280, 860, 'viewer');
   await v.goto(B + '/share'); await v.waitForSelector('text=เฉพาะ Admin เท่านั้น'); log('viewer share locked');
-  await v.goto(B + '/history'); await v.waitForSelector('text=Version List'); log('viewer restore buttons', await v.getByRole('button', { name: 'Restore' }).count(), 'generate', await v.getByRole('button', { name: 'สร้างตาราง' }).count());
+  await v.goto(B + '/history'); await v.waitForSelector('text=รายการเวอร์ชัน'); log('viewer restore buttons', await v.getByRole('button', { name: 'Restore' }).count(), 'generate', await v.getByRole('button', { name: 'สร้างตาราง' }).count());
   await v.goto(B + '/analytics'); await v.getByRole('tab', { name: /ครู/ }).click(); await v.waitForSelector('text=ไม่มีสิทธิ์ดู Analytics ส่วนนี้'); log('viewer teacher analytics locked');
   await v.goto(B + '/timetable'); await v.getByRole('button', { name: 'Export' }).click(); log('viewer xlsx disabled', await v.locator('[role=dialog] button', { hasText: 'XLSX' }).first().isDisabled());
   await shot(v, 'v-export');

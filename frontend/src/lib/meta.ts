@@ -24,3 +24,13 @@ export const ROOM_TYPE_TH: Record<string, string> = {
 export function cn(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
+
+/** Plain-Thai names for solver / run states (the raw codes stay in the API and in tooltips). */
+const STATUS_TH: Record<string, string> = {
+  OPTIMAL: "ดีที่สุดแล้ว", FEASIBLE: "ใช้ได้ ไม่ชน", INFEASIBLE: "จัดไม่ได้ (เงื่อนไขขัดกัน)", UNKNOWN: "หมดเวลาก่อนได้คำตอบ",
+  MODEL_INVALID: "ข้อมูลไม่ครบ", queued: "รอคิว", running: "กำลังคำนวณ", completed: "เสร็จแล้ว", failed: "ผิดพลาด",
+  cancelled: "ยกเลิกแล้ว", ready: "พร้อมใช้", rejected: "ไม่ผ่านการตรวจ", no_solution: "ไม่มีคำตอบ",
+};
+export function statusTh(code: string | null | undefined): string {
+  return code ? STATUS_TH[code] ?? code : "-";
+}

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
 import { useUnseenUpdate } from "../lib/changelog";
 import UpdateBanner from "./UpdateBanner";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { cn } from "../lib/meta";
@@ -15,21 +15,26 @@ import { useMediaQuery, useOnline } from "../lib/useMediaQuery";
 import { OfflineBanner } from "./states";
 import { NongTimeProvider, NongTimeWidget } from "./NongTime";
 
+// Grouped so a first-time user sees what belongs together (group = heading in the expanded sidebar)
 const NAV = [
-  { to: "/", label: "แดชบอร์ด", short: "หน้าแรก", en: "Dashboard", icon: LayoutDashboard, mobile: true },
-  { to: "/timetable", label: "ตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true },
-  { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true },
-  { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true },
-  { to: "/requests", label: "คำขอ/สอนแทน", short: "คำขอ", en: "Requests", icon: ClipboardList, admin: true },
-  { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true },
-  { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot },
-  { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true },
-  { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database },
-  { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap },
-  { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck },
-  { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true },
-  { to: "/changelog", label: "Log อัปเดต", short: "อัปเดต", en: "Updates", icon: Megaphone },
+  { to: "/", label: "แดชบอร์ด", short: "หน้าแรก", en: "Dashboard", icon: LayoutDashboard, mobile: true, group: "" },
+  { to: "/timetable", label: "ตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true, group: "ตารางเรียน" },
+  { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true, group: "ตารางเรียน" },
+  { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true, group: "ตารางเรียน" },
+  { to: "/requests", label: "คำขอ/สอนแทน", short: "คำขอ", en: "Requests", icon: ClipboardList, admin: true, group: "งานประจำวัน" },
+  { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true, group: "งานประจำวัน" },
+  { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot, group: "งานประจำวัน" },
+  { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true, group: "ข้อมูล" },
+  { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database, group: "ข้อมูล" },
+  { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck, group: "ข้อมูล" },
+  { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap, group: "ข้อมูล" },
+  { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true, group: "ระบบ" },
+  { to: "/changelog", label: "Log อัปเดต", short: "อัปเดต", en: "Updates", icon: Megaphone, group: "ระบบ" },
 ];
+const SIDEBAR_KEY = "nextclass.sidebar";
+function readSidebar(): boolean | null {
+  try { const v = localStorage.getItem(SIDEBAR_KEY); return v === null ? null : v === "collapsed"; } catch { return null; }
+}
 
 /** Small dot: a new version whose update log this browser has not opened yet. */
 function UnseenDot({ className }: { className?: string }) {
@@ -65,8 +70,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const perms = usePerms();
   const online = useOnline();
-  const tablet = useMediaQuery("(min-width: 768px) and (max-width: 1279px)");
-  const [collapsed, setCollapsed] = useState<boolean | null>(null);
+  // labels show by default; only narrow tablets start as an icon rail, and a choice made with the button is remembered
+  const tablet = useMediaQuery("(min-width: 768px) and (max-width: 1023px)");
+  const [collapsed, setCollapsedState] = useState<boolean | null>(readSidebar);
+  const setCollapsed = (v: boolean) => { setCollapsedState(v); try { localStorage.setItem(SIDEBAR_KEY, v ? "collapsed" : "open"); } catch { /* private mode */ } };
   const [more, setMore] = useState(false);
   const isCollapsed = collapsed ?? tablet;
   const unseen = useUnseenUpdate();
@@ -84,8 +91,12 @@ export default function Layout({ children }: { children: ReactNode }) {
             {isCollapsed ? <img src="/logo-mark.png" alt="Next Class" className="h-10 w-10 rounded-2xl bg-white shadow-glass" /> : <Logo />}
           </div>
           <nav className="mt-6 flex flex-1 flex-col gap-1 overflow-y-auto scrollbar-thin" aria-label="เมนูหลัก">
-            {nav.map(({ to, label, en, icon: Icon }) => (
-              <NavLink key={to} to={to} end={to === "/"} title={isCollapsed ? label : undefined}
+            {nav.map(({ to, label, en, icon: Icon, group }, i) => (
+              <Fragment key={to}>
+              {group && group !== nav[i - 1]?.group && (isCollapsed
+                ? <hr className="mx-4 my-1 border-sage-100" />
+                : <div className="px-3 pb-0.5 pt-3 text-[11px] font-bold tracking-wide text-ink-400">{group}</div>)}
+              <NavLink to={to} end={to === "/"} title={isCollapsed ? label : undefined}
                 className={({ isActive }) => cn("group relative flex items-center gap-3 rounded-2xl py-2.5 text-sm font-semibold transition",
                   isCollapsed ? "justify-center px-0" : "px-3", isActive ? "text-sage-800" : "text-ink-500 hover:bg-white/70 hover:text-ink-900")}>
                 {({ isActive }) => (
@@ -97,6 +108,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   </>
                 )}
               </NavLink>
+              </Fragment>
             ))}
           </nav>
           <button onClick={() => setCollapsed(!isCollapsed)} className="mt-2 flex items-center justify-center gap-2 rounded-2xl py-2 text-xs font-semibold text-ink-400 hover:bg-white/70 hover:text-ink-700"

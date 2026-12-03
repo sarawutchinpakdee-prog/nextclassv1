@@ -43,7 +43,7 @@ export default function TimetablePage() {
           <button className="btn-ghost" onClick={reload} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> รีเฟรช</button>
         </>} />
       {versionId && data && !data.is_current && (
-        <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50 px-4 py-2 text-sm text-amber-700">กำลังดู Snapshot ของเวอร์ชัน {data.version_no} (อ่านอย่างเดียว) — ไม่ใช่ตารางที่ใช้งานอยู่</div>
+        <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50 px-4 py-2 text-sm text-amber-700">กำลังดูตารางของเวอร์ชัน {data.version_no} (อ่านอย่างเดียว) — ไม่ใช่ตารางที่ใช้งานอยู่</div>
       )}
       {loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} /> : data && (
         editing && canEdit ? <ManualEditor key={data.version_id ?? data.run_id} data={data} onSaved={(m) => { setToast(m); reload(); }} onClose={() => setEditing(false)} /> :

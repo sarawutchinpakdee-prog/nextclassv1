@@ -7,7 +7,7 @@ import { Columns, Donut, HBars, PALETTE } from "../components/charts";
 import { ApiErrorState, EmptyState, NoDataset, NoSchedule, PageSkeleton, StatCard } from "../components/states";
 import { Card, CardHeader, ScoreRing } from "../components/ui";
 import { api } from "../lib/api";
-import { DAY_TH, ROOM_TYPE_TH, cn } from "../lib/meta";
+import { DAY_TH, ROOM_TYPE_TH, cn, statusTh } from "../lib/meta";
 import { fmtDate } from "../lib/timetable";
 import type { Activity as Act } from "../lib/types4";
 import { useAsync } from "../lib/useAsync";
@@ -28,7 +28,7 @@ export default function DashboardPage() {
     { icon: DoorOpen, label: "ห้องเรียน", value: c.rooms ?? 0 },
     { icon: BookOpen, label: "รายวิชา", value: c.subjects ?? 0 },
     { icon: CalendarRange, label: "คาบที่จัดแล้ว", value: s ? s.scheduled_periods : "–", sub: s ? `จากที่ต้องจัด ${s.required_periods} คาบ` : "ยังไม่มีตาราง" },
-    { icon: CheckCircle2, label: "ความครบถ้วน", value: s ? `${s.completion_pct}%` : "–", sub: s ? (s.hard_passed ? "ผ่าน Hard Constraints ทั้งหมด" : "มีข้อผิดพลาด") : "—", tone: s && s.completion_pct < 100 ? "amber" as const : "sage" as const },
+    { icon: CheckCircle2, label: "ความครบถ้วน", value: s ? `${s.completion_pct}%` : "–", sub: s ? (s.hard_passed ? "ผ่านกฎบังคับทั้งหมด" : "มีข้อผิดพลาด") : "—", tone: s && s.completion_pct < 100 ? "amber" as const : "sage" as const },
   ];
 
   return (
@@ -57,11 +57,11 @@ export default function DashboardPage() {
                 subtitle={s ? `${s.version_no ? `เวอร์ชัน ${s.version_no}` : `ตาราง #${s.run_id} (ยังไม่ได้ยืนยันเป็นเวอร์ชัน)`} · ${fmtDate(s.created_at)}` : "ยังไม่มีตาราง"} />
               {s ? (
                 <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center">
-                  <ScoreRing value={Math.round(s.total_score ?? 0)} label="Total Score" size={136} />
+                  <ScoreRing value={Math.round(s.total_score ?? 0)} label="คะแนนรวม" size={136} />
                   <div className="grid flex-1 grid-cols-2 gap-3 text-sm">
-                    <Info label="Solver" value={s.solver_status ?? "-"} />
-                    <Info label="Hard Constraints" value={s.hard_passed ? "ผ่านทั้งหมด" : "ไม่ผ่าน"} good={!!s.hard_passed} />
-                    <Info label="Compactness" value={`${s.compactness}%`} />
+                    <Info label="ผลการจัด" value={statusTh(s.solver_status)} />
+                    <Info label="กฎบังคับ" value={s.hard_passed ? "ผ่านทั้งหมด" : "ไม่ผ่าน"} good={!!s.hard_passed} />
+                    <Info label="คาบเรียนต่อเนื่อง" value={`${s.compactness}%`} />
                     <Info label="ช่องว่างของกลุ่ม" value={`${s.group_gaps} คาบ`} />
                     <div className="col-span-2 flex flex-wrap gap-2 pt-1">
                       <Link to="/timetable" className="btn-primary px-3 py-2">ดูตารางเรียน <ArrowRight size={15} /></Link>
@@ -76,10 +76,10 @@ export default function DashboardPage() {
               )}
             </Card>
             <Card delay={0.05}>
-              <CardHeader icon={Database} title="Dataset ปัจจุบัน" subtitle={data.dataset?.last_import ? `นำเข้าล่าสุด ${fmtDate(data.dataset.last_import.at)}` : undefined} />
+              <CardHeader icon={Database} title="ข้อมูลปัจจุบัน" subtitle={data.dataset?.last_import ? `นำเข้าล่าสุด ${fmtDate(data.dataset.last_import.at)}` : undefined} />
               {data.dataset && (
                 <div className="space-y-3 text-sm">
-                  <div className="flex items-center justify-between"><span className="text-ink-500">Data Quality</span><span className="text-lg font-extrabold text-sage-700">{data.dataset.quality_score}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-ink-500">คุณภาพข้อมูล</span><span className="text-lg font-extrabold text-sage-700">{data.dataset.quality_score}</span></div>
                   <div className="flex items-center justify-between"><span className="text-ink-500">สถานะ</span>
                     <span className={cn("chip", data.dataset.ok ? "bg-sage-100 text-sage-800" : "bg-rose-50 text-rose-700")}>{data.dataset.ok ? "พร้อมจัดตาราง" : `${data.dataset.issues.errors} ข้อผิดพลาด`}</span></div>
                   <div className="flex items-center justify-between"><span className="text-ink-500">คาบที่ต้องจัด/สัปดาห์</span><span className="font-semibold tabular-nums">{data.dataset.required_periods}</span></div>

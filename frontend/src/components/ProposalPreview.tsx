@@ -70,12 +70,12 @@ export default function ProposalPreview({ proposalId, preview }: { proposalId: n
     <div className="mt-3 space-y-3 text-xs">
       <div className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-2xl bg-white/70 p-3">
-          <div className="label">Solver</div>
+          <div className="label">ผลการจัด</div>
           <div className="mt-1 text-sm font-bold text-ink-900">{a.solver_status}</div>
           <div className="text-ink-500">ใช้เวลา {a.runtime_seconds}s</div>
         </div>
         <div className={cn("rounded-2xl p-3", failing.length ? "bg-rose-50" : "bg-sage-50")}>
-          <div className="label">Hard Constraints (Independent Validator)</div>
+          <div className="label">กฎบังคับ (ตรวจซ้ำ)</div>
           <div className={cn("mt-1 flex items-center gap-1 text-sm font-bold", failing.length ? "text-rose-700" : "text-sage-800")}>
             {failing.length ? <XCircle size={15} /> : <CheckCircle2 size={15} />}
             ผ่าน {preview.hard_constraint_status.length - failing.length}/{preview.hard_constraint_status.length}
