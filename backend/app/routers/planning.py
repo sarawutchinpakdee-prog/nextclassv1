@@ -331,3 +331,64 @@ def remove_template(key: str, db: Session = Depends(get_db)) -> dict:
     _gate(db)
     db.commit()
     return {"removed": n}
+
+
+# =============================================================================== practical limit per group (before generating)
+# "A class may have at most N practical subjects per day (optionally only on one day)". Stored directly as an active
+# dynamic constraint (type max_practical_per_day), so the next timetable run uses it — no proposal / preview needed.
+PL_TYPE = "max_practical_per_day"
+
+
+class PracticalLimitIn(BaseModel):
+    group_id: str | None = Field(None, max_length=32)    # None = every class
+    day: str | None = Field(None, max_length=3)          # None = every day
+    max_subjects: int = Field(1, ge=0, le=10)
+
+
+def _pl_id(group_id: str | None, day: str | None) -> str:
+    return f"PL-{group_id or 'ALL'}-{day or 'ALL'}"[:64]
+
+
+@router.get("/practical-limits", dependencies=[Depends(current_user)])
+def list_practical_limits(db: Session = Depends(get_db)) -> dict:
+    rows = db.scalars(select(models.DynamicConstraint).where(models.DynamicConstraint.type == PL_TYPE)).all()
+    return {"limits": [{"id": r.id, "group_id": (r.params or {}).get("group_id"), "day": (r.params or {}).get("day"),
+                        "max_subjects": (r.params or {}).get("max_subjects", 1), "enabled": r.enabled} for r in rows]}
+
+
+@router.put("/practical-limits", dependencies=[Depends(require_admin)])
+def put_practical_limit(body: PracticalLimitIn, db: Session = Depends(get_db)) -> dict:
+    from ..engine.constraints import compile_set, detect_conflicts
+    from ..engine.problem import build_problem
+    from ..scheduling import active_constraints, load_records
+    day = body.day.upper() if body.day else None
+    if day and day not in DAYS:
+        raise HTTPException(422, f"วัน '{body.day}' ไม่ถูกต้อง (ใช้ MON..SUN)")
+    cid = _pl_id(body.group_id, day)
+    params = {"group_id": body.group_id, "day": day, "max_subjects": body.max_subjects}
+    inst = {"id": cid, "type": PL_TYPE, "params": params, "hard": True, "weight": 20, "enabled": True}
+    records = load_records(db)
+    others = [c for c in active_constraints(db) if c["id"] != cid]
+    comp, errors = compile_set([inst], build_problem(records))
+    if errors:
+        raise HTTPException(422, "; ".join([errors[0]["message"], *errors[0].get("details", [])][:3]))
+    p2 = build_problem(records, dynamic=others + [inst])
+    warnings = [c["message"] if isinstance(c, dict) and "message" in c else str(c) for c in detect_conflicts(p2)]
+    row = db.get(models.DynamicConstraint, cid)
+    if row is None:
+        db.add(models.DynamicConstraint(id=cid, type=PL_TYPE, params=params, hard=True, weight=20, enabled=True,
+                                        source="manual", created_by="planning"))
+    else:
+        row.params, row.enabled = params, True
+    db.commit()
+    return {"id": cid, "description": comp[0].describe() if comp else None, "warnings": warnings}
+
+
+@router.delete("/practical-limits/{cid}", dependencies=[Depends(require_admin)])
+def delete_practical_limit(cid: str, db: Session = Depends(get_db)) -> dict:
+    row = db.get(models.DynamicConstraint, cid)
+    if row is None or row.type != PL_TYPE:
+        raise HTTPException(404, f"ไม่พบเงื่อนไข {cid}")
+    db.delete(row)
+    db.commit()
+    return {"removed": cid}

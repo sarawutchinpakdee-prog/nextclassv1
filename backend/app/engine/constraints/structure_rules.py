@@ -333,6 +333,7 @@ class TheoryBeforePractical(ConstraintType):
 class MaxPracticalPerDayParams(Params):
     group_id: str | None = Field(None, description="ว่าง = ทุกกลุ่มเรียน")
     max_subjects: int = Field(1, ge=0, le=10)
+    day: str | None = Field(None, description="ว่าง = ทุกวัน; ระบุ MON..SUN = จำกัดเฉพาะวันนั้น")
 
 
 @register
@@ -354,12 +355,19 @@ class MaxPracticalPerDay(ConstraintType):
 
     def validate(self, params, p):
         errs = _exists("group", params.group_id, p)
+        if params.day and params.day not in p.days:
+            errs.append(f"ไม่มีคาบเรียนในวัน {params.day}")
         if not errs and not self.groups(params, p):
             errs.append("ไม่มีวิชาปฏิบัติในกลุ่มเรียนที่ระบุ")
         return errs
 
+    def _days(self, params, p):
+        return [params.day] if params.day else p.days
+
     def static_conflicts(self, params, p):
         out = []
+        if params.day:   # one day only: no whole-week capacity check
+            return out
         for g, al in self.groups(params, p).items():
             per_day_max = max((len(p.day_slots(d)) for d in p.days), default=0)
             for a in al:
@@ -374,7 +382,7 @@ class MaxPracticalPerDay(ConstraintType):
     def post(self, params, ad: SolverAdapter):
         p = ad.p
         for g, al in self.groups(params, p).items():
-            for d in p.days:
+            for d in self._days(params, p):
                 ids = [s.id for s in p.day_slots(d)]
                 has = []
                 for a in al:
@@ -395,7 +403,7 @@ class MaxPracticalPerDay(ConstraintType):
             per: dict[str, set] = defaultdict(set)
             ents: dict[str, list] = defaultdict(list)
             for e in entries:
-                if e["assignment_id"] in ids:
+                if e["assignment_id"] in ids and (not params.day or e["day"] == params.day):
                     per[e["day"]].add(e["subject_id"])
                     ents[e["day"]].append(e)
             for d, subs in per.items():
@@ -406,8 +414,9 @@ class MaxPracticalPerDay(ConstraintType):
         return out
 
     def scope_lessons(self, params, p):
-        return max(1, len(self.groups(params, p)) * len(p.days))
+        return max(1, len(self.groups(params, p)) * len(self._days(params, p)))
 
     def describe(self, params):
         who = f"กลุ่ม {params.group_id}" if params.group_id else "แต่ละกลุ่มเรียน"
-        return f"{who} เรียนวิชาปฏิบัติได้ไม่เกิน {params.max_subjects} วิชาต่อวัน"
+        when = f"วัน{DAY_TH.get(params.day, params.day)}" if params.day else "ต่อวัน"
+        return f"{who} เรียนวิชาปฏิบัติได้ไม่เกิน {params.max_subjects} วิชา{'ใน' + when if params.day else when}"

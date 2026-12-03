@@ -43,6 +43,8 @@ export interface Availability {
   soft_unavailable: AvailCell[];
 }
 
+export interface PracticalLimit { id: string; group_id: string | null; day: string | null; max_subjects: number; enabled: boolean }
+
 export interface ActivityTemplate {
   key: string; name: string; description: string; day: string; periods: number[]; applied?: boolean;
 }
@@ -59,6 +61,10 @@ export const planningApi = {
   roomAvailability: (rid: string) => call<Availability>(`/planning/rooms/${encodeURIComponent(rid)}/availability`),
   saveRoomAvailability: (rid: string, cells: { day: string; period: number }[]) =>
     call<{ saved: number }>(`/planning/rooms/${encodeURIComponent(rid)}/availability`, "PUT", { cells }),
+  practicalLimits: () => call<{ limits: PracticalLimit[] }>("/planning/practical-limits"),
+  savePracticalLimit: (body: { group_id: string | null; day: string | null; max_subjects: number }) =>
+    call<{ id: string; warnings: string[] }>("/planning/practical-limits", "PUT", body),
+  removePracticalLimit: (id: string) => call<{ removed: string }>(`/planning/practical-limits/${encodeURIComponent(id)}`, "DELETE"),
   templates: () => call<{ templates: ActivityTemplate[] }>("/planning/activity-templates"),
   previewActivity: (body: { key: string; day?: string; periods?: number[] }) =>
     call<ActivityPreview>("/planning/activity-templates/preview", "POST", body),

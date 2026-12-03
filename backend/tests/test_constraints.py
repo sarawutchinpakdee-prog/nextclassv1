@@ -243,6 +243,19 @@ def test_max_practical_per_day_and_room_restriction():
 
 
 @pytest.mark.solver
+def test_max_practical_per_day_only_on_one_day():
+    recs = ds.valid()
+    recs["subjects"].append({"subject_id": "PE", "name": "PE", "department": "PE", "periods_per_week": 1, "room_type": "gym", "credits": None})
+    recs["rooms"].append({"room_id": "GYM", "name": "Gym", "room_type": "gym", "capacity": 80, "building": None})
+    recs["teaching_assignments"].append({"assignment_id": "A-PE", "teacher_id": "T3", "subject_id": "PE", "class_id": "A", "periods_per_week": 1})
+    recs["teachers"][2]["max_periods_per_week"] = 8
+    p, r, e, vr = run([C("max_practical_per_day", {"max_subjects": 1, "day": "MON"})], recs)
+    assert r.status in ("OPTIMAL", "FEASIBLE") and vr.passed
+    for cls in "AB":
+        assert len({x["subject_id"] for x in e if x["class_id"] == cls and x["day"] == "MON" and x["subject_id"] in {"SCI", "PE"}}) <= 1
+
+
+@pytest.mark.solver
 def test_independent_validator_catches_every_dynamic_violation():
     """Hand-break a valid timetable: the type's own check() must flag it (no solver involved)."""
     p, r, e, vr = run([C("teacher_unavailable", {"teacher_id": "T1", "days": ["MON"], "periods": [3]}),

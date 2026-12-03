@@ -3,6 +3,7 @@ import { Download, FileDown, Info, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import ActivityTemplates from "../components/ActivityTemplates";
+import PracticalLimit from "../components/PracticalLimit";
 import TeacherAvailability from "../components/TeacherAvailability";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
@@ -27,9 +28,11 @@ export default function DataPage() {
   const isTeachers = active === "teachers";
   const isRooms = active === "rooms";
   const [roomSel, setRoomSel] = useState<string | null>(null);
-  const pickable = isTeachers || isRooms;
-  const pkOf = (r: Record<string, unknown>) => String(isRooms ? r.room_id : r.teacher_id);
-  const sel = isRooms ? roomSel : teacherSel;
+  const isClasses = active === "classes";
+  const [classSel, setClassSel] = useState<string | null>(null);
+  const pickable = isTeachers || isRooms || isClasses;
+  const pkOf = (r: Record<string, unknown>) => String(isRooms ? r.room_id : isClasses ? r.class_id : r.teacher_id);
+  const sel = isRooms ? roomSel : isClasses ? classSel : teacherSel;
 
   return (
     <>
@@ -83,8 +86,8 @@ export default function DataPage() {
                   <tbody className="divide-y divide-sage-50 bg-white/60">
                     {rows.data.rows.map((r, i) => (
                       <tr key={String(r[spec.primary_key] ?? i)}
-                        onClick={pickable ? () => (isRooms ? setRoomSel(pkOf(r)) : setTeacherSel(pkOf(r))) : undefined}
-                        title={isRooms ? "คลิกเพื่อกำหนดเวลาเปิด/ปิดห้อง" : isTeachers ? "คลิกเพื่อกำหนดเวลาที่ไม่ว่าง" : undefined}
+                        onClick={pickable ? () => (isRooms ? setRoomSel(pkOf(r)) : isClasses ? setClassSel(pkOf(r)) : setTeacherSel(pkOf(r))) : undefined}
+                        title={isClasses ? "คลิกเพื่อตั้งเงื่อนไขกลุ่มเรียน" : isRooms ? "คลิกเพื่อกำหนดเวลาเปิด/ปิดห้อง" : isTeachers ? "คลิกเพื่อกำหนดเวลาที่ไม่ว่าง" : undefined}
                         className={cn("transition hover:bg-sage-50/60", pickable && "cursor-pointer",
                           pickable && sel === pkOf(r) && "bg-sage-100/70")}>
                         {spec.columns.map((c) => <td key={c.name} className={cn("whitespace-nowrap px-3 py-2", c.name === spec.primary_key && "font-semibold text-ink-900")}>{fmt(c.name, r[c.name])}</td>)}
@@ -101,6 +104,8 @@ export default function DataPage() {
           {isRooms && rows.data && rows.data.rows.length > 0 && !roomSel && (
             <p className="mt-3 text-xs text-ink-500">คลิกแถวห้องเพื่อกำหนดคาบที่ปิดห้อง (ซ่อมแซม/ไม่ใช้งาน) หรือปิดทั้งสัปดาห์ — ตัวจัดตารางจะไม่ใช้ห้องในคาบที่ปิด</p>
           )}
+          {isClasses && <PracticalLimit groupId={classSel} isAdmin={perms.isAdmin}
+            groupName={rows.data?.rows.find((r) => String(r.class_id) === classSel)?.name as string | undefined} />}
           {isRooms && roomSel && <TeacherAvailability kind="room" teacherId={roomSel} isAdmin={perms.isAdmin} />}
           {isTeachers && teacherSel && <TeacherAvailability teacherId={teacherSel} isAdmin={perms.isAdmin} />}
           {active === "constraints" && <ActivityTemplates isAdmin={perms.isAdmin} onChanged={() => { void rows.reload(); void specs.reload(); }} />}
