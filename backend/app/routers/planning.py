@@ -1,0 +1,300 @@
+"""Planning helpers that write ordinary rows of constraints.csv (the same rows the solver and validator read).
+
+* Teacher availability grid: click the periods a teacher cannot teach -> hard 'unavailable' rows.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import models
+from ..auth import current_user, require_admin
+from ..csv_specs import DAYS
+from ..database import get_db
+
+router = APIRouter(prefix="/planning", tags=["planning"])
+
+
+class Cell(BaseModel):
+    day: str
+    period: int = Field(ge=1, le=20)
+
+
+class AvailabilityIn(BaseModel):
+    cells: list[Cell] = Field(default_factory=list, max_length=500)
+    note: str | None = Field(None, max_length=200)
+
+
+def _grid(db: Session) -> dict:
+    """Days and periods of the teaching week (slot_type = class), for drawing the grid."""
+    slots = db.scalars(select(models.TimeSlot)).all()
+    teach = [s for s in slots if (s.slot_type or "class") == "class"]
+    days = [d for d in DAYS if any(s.day == d for s in teach)]
+    periods = sorted({s.period for s in teach})
+    times = {}
+    for s in sorted(teach, key=lambda s: (DAYS.index(s.day) if s.day in DAYS else 9, s.period)):
+        times.setdefault(s.period, f"{s.start_time}-{s.end_time}")
+    return {"days": days, "periods": periods, "times": {str(k): v for k, v in times.items()},
+            "teaching": sorted(f"{s.day}-{s.period}" for s in teach)}
+
+
+def _teacher_or_404(db: Session, tid: str) -> models.Teacher:
+    t = db.get(models.Teacher, tid)
+    if t is None:
+        raise HTTPException(404, f"ไม่พบครู {tid}")
+    return t
+
+
+def _rows(db: Session, tid: str) -> list[models.Constraint]:
+    return list(db.scalars(select(models.Constraint).where(models.Constraint.constraint_type == "unavailable",
+                                                           models.Constraint.target_type == "teacher",
+                                                           models.Constraint.target_id == tid)).all())
+
+
+def _cells_of(row: models.Constraint, grid: dict) -> list[tuple[str, int]]:
+    if not row.day:
+        return []
+    if row.period:
+        return [(row.day, int(row.period))]
+    return [(row.day, p) for p in grid["periods"] if f"{row.day}-{p}" in grid["teaching"]]   # whole day
+
+
+@router.get("/teachers/{tid}/availability", dependencies=[Depends(current_user)])
+def get_availability(tid: str, db: Session = Depends(get_db)) -> dict:
+    t = _teacher_or_404(db, tid)
+    grid = _grid(db)
+    blocked, soft = [], []
+    for r in _rows(db, tid):
+        for d, p in _cells_of(r, grid):
+            item = {"day": d, "period": p, "constraint_id": r.constraint_id, "note": r.note}
+            (blocked if (r.priority or "hard") == "hard" else soft).append(item)
+    return {"teacher": {"id": t.teacher_id, "name": t.name}, **grid, "unavailable": blocked, "soft_unavailable": soft}
+
+
+@router.put("/teachers/{tid}/availability", dependencies=[Depends(require_admin)])
+def put_availability(tid: str, body: AvailabilityIn, db: Session = Depends(get_db)) -> dict:
+    """Replace the teacher's HARD 'unavailable' rows with one row per selected cell (soft rows are kept).
+    A cell that stays selected keeps its old note; whole-day rows become one row per period."""
+    _teacher_or_404(db, tid)
+    grid = _grid(db)
+    wanted: dict[tuple[str, int], None] = {}
+    for c in body.cells:
+        day = c.day.upper()
+        if day not in DAYS:
+            raise HTTPException(422, f"วัน '{c.day}' ไม่ถูกต้อง (ใช้ MON..SUN)")
+        if f"{day}-{c.period}" not in grid["teaching"]:
+            raise HTTPException(422, f"{day} คาบ {c.period} ไม่ใช่คาบเรียน")
+        wanted[(day, c.period)] = None
+    old_notes: dict[tuple[str, int], str | None] = {}
+    for r in _rows(db, tid):
+        if (r.priority or "hard") != "hard":
+            continue
+        for cell in _cells_of(r, grid):
+            old_notes.setdefault(cell, r.note)
+        db.delete(r)
+    db.flush()
+    taken = {cid for cid in db.scalars(select(models.Constraint.constraint_id)).all()}
+    created = []
+    for day, period in wanted:
+        base = f"UA-{tid}-{day}{period}"[:32]
+        cid, n = base, 1
+        while cid in taken:
+            n += 1
+            cid = f"{base[:28]}-{n}"
+        taken.add(cid)
+        note = body.note if body.note is not None and (day, period) not in old_notes else old_notes.get((day, period))
+        db.add(models.Constraint(constraint_id=cid, constraint_type="unavailable", target_type="teacher", target_id=tid,
+                                 day=day, period=period, value=None, priority="hard",
+                                 note=note or "ไม่ว่าง (กำหนดจากตารางในหน้าครู)"))
+        created.append(cid)
+    db.flush()
+    _gate(db)
+    db.add(models.ImportLog(source="planning", datasets="constraints", rows_imported=len(created), errors=0, warnings=0,
+                            status="success"))
+    db.commit()
+    return {"teacher_id": tid, "saved": len(created), "constraint_ids": sorted(created),
+            "saved_at": datetime.now(timezone.utc).isoformat()}
+
+
+# =============================================================================== activity templates
+# Fixed-time activities (e.g. กิจกรรมองค์การวิชาชีพ on Wednesday afternoon, homeroom). One click writes ordinary rows:
+#   subjects.csv              ACT-<KEY>               the activity as a subject (department "กิจกรรม")
+#   teaching_assignments.csv  ACT-<KEY>-<class>       taught by the group's homeroom teacher (classes.homeroom_teacher_id)
+#   constraints.csv           FX-<KEY>-<class>-<slot> hard fixed_slot (class, value = ACT-<KEY>) — the existing rule type
+# A group without a usable homeroom teacher (none, shared with another group, busy then, or would be overloaded)
+# gets the time reserved instead: hard 'unavailable' rows RS-<KEY>-<class>-<slot>, so no other lesson goes there.
+TEMPLATES: dict[str, dict] = {
+    "PROORG": {"name": "กิจกรรมองค์การวิชาชีพ", "description": "กิจกรรมองค์การนักวิชาชีพฯ ทุกกลุ่มพร้อมกัน",
+               "day": "WED", "where": "last", "count": 2},
+    "HOMEROOM": {"name": "โฮมรูม / พบครูที่ปรึกษา", "description": "ครูที่ปรึกษาพบกลุ่มเรียนของตนเอง",
+                 "day": "MON", "where": "first", "count": 1},
+    "CLUB": {"name": "กิจกรรมชมรม / ลูกเสือ / รด.", "description": "กิจกรรมเสริมหลักสูตร ทุกกลุ่มพร้อมกัน",
+             "day": "THU", "where": "last", "count": 2},
+}
+ACT_DEPARTMENT = "กิจกรรม"
+
+
+class TemplateIn(BaseModel):
+    key: str = Field(max_length=20)
+    day: str | None = None
+    periods: list[int] | None = Field(None, max_length=12)
+
+
+def _default_periods(grid: dict, day: str, where: str, count: int) -> list[int]:
+    ps = [p for p in grid["periods"] if f"{day}-{p}" in grid["teaching"]]
+    return ps[-count:] if where == "last" else ps[:count]
+
+
+def _templates(db: Session) -> list[dict]:
+    grid = _grid(db)
+    out = []
+    for k, t in TEMPLATES.items():
+        day = t["day"] if t["day"] in grid["days"] else (grid["days"][0] if grid["days"] else t["day"])
+        out.append({"key": k, "name": t["name"], "description": t["description"], "day": day,
+                    "periods": _default_periods(grid, day, t["where"], t["count"])})
+    return out
+
+
+def _resolve(db: Session, body: TemplateIn) -> dict:
+    tpl = next((t for t in _templates(db) if t["key"] == body.key.upper()), None)
+    if tpl is None:
+        raise HTTPException(404, f"ไม่มีเทมเพลต {body.key}")
+    grid = _grid(db)
+    day = (body.day or tpl["day"]).upper()
+    periods = sorted(set(body.periods)) if body.periods else tpl["periods"]
+    if not periods:
+        raise HTTPException(422, "เลือกคาบอย่างน้อย 1 คาบ")
+    bad = [p for p in periods if f"{day}-{p}" not in grid["teaching"]]
+    if bad:
+        raise HTTPException(422, f"{day} คาบ {', '.join(map(str, bad))} ไม่ใช่คาบเรียน")
+    return {**tpl, "day": day, "periods": periods, "subject_id": f"ACT-{tpl['key']}"}
+
+
+def _plan(db: Session, tpl: dict) -> dict:
+    """Decide per group: 'assign' (homeroom teacher teaches the activity) or 'reserve' (time blocked only)."""
+    sid, day, periods = tpl["subject_id"], tpl["day"], tpl["periods"]
+    teachers = {t.teacher_id: t for t in db.scalars(select(models.Teacher)).all()}
+    load: dict[str, int] = {}
+    for a in db.scalars(select(models.TeachingAssignment)).all():
+        if a.subject_id != sid and not a.alt_teacher_ids:
+            load[a.teacher_id] = load.get(a.teacher_id, 0) + a.periods_per_week
+    busy: dict[str, set[str]] = {}
+    for r in db.scalars(select(models.Constraint).where(models.Constraint.target_type == "teacher",
+                                                        models.Constraint.constraint_type == "unavailable")).all():
+        if (r.priority or "hard") == "hard" and r.day == day and (not r.period or r.period in periods):
+            busy.setdefault(r.target_id, set()).add(r.constraint_id)
+    groups = sorted(db.scalars(select(models.ClassGroup)).all(), key=lambda c: c.class_id)
+    used: dict[str, str] = {}
+    rows, warnings = [], []
+    for g in groups:
+        tid = g.homeroom_teacher_id
+        t = teachers.get(tid) if tid else None
+        status, why = "assign", ""
+        if t is None:
+            status, why = "reserve", "ไม่มีครูที่ปรึกษา (homeroom_teacher_id) — กันเวลาไว้ให้กิจกรรมแทน"
+        elif tid in used:
+            status, why = "reserve", f"ครู {tid} เป็นที่ปรึกษาของ {used[tid]} ด้วย อยู่สองกลุ่มพร้อมกันไม่ได้ — กันเวลาไว้แทน"
+        elif tid in busy:
+            status, why = "reserve", f"ครู {tid} ไม่ว่างในเวลานั้น ({', '.join(sorted(busy[tid]))}) — กันเวลาไว้แทน"
+        elif load.get(tid, 0) + len(periods) > t.max_periods_per_week:
+            status, why = "reserve", f"ครู {tid} จะสอนเกิน {t.max_periods_per_week} คาบ/สัปดาห์ — กันเวลาไว้แทน"
+        if status == "assign":
+            used[tid] = g.class_id
+            load[tid] = load.get(tid, 0) + len(periods)
+        rows.append({"class_id": g.class_id, "name": g.name, "teacher_id": tid if t else None,
+                     "teacher_name": t.name if t else None, "status": status, "reason": why})
+    n_assign = sum(1 for r in rows if r["status"] == "assign")
+    n_rooms = sum(1 for r in db.scalars(select(models.Room)).all() if r.room_type == "general")
+    if n_assign > n_rooms:
+        warnings.append(f"{n_assign} กลุ่มเรียนพร้อมกันแต่มีห้องทั่วไป {n_rooms} ห้อง — อาจจัดห้องไม่พอ")
+    if not groups:
+        warnings.append("ยังไม่มีกลุ่มเรียน")
+    return {"template": tpl, "groups": rows, "warnings": warnings}
+
+
+def _remove(db: Session, key: str) -> int:
+    sid = f"ACT-{key}"
+    n = 0
+    for r in db.scalars(select(models.Constraint)).all():
+        if r.constraint_id.startswith((f"FX-{key}-", f"RS-{key}-")):
+            db.delete(r)
+            n += 1
+    for a in db.scalars(select(models.TeachingAssignment).where(models.TeachingAssignment.subject_id == sid)).all():
+        db.delete(a)
+        n += 1
+    db.flush()
+    subj = db.get(models.Subject, sid)
+    if subj is not None:
+        db.delete(subj)
+        n += 1
+    db.flush()
+    return n
+
+
+def _gate(db: Session) -> None:
+    """The stored dataset must still pass the Smart Validator, otherwise nothing is saved."""
+    from ..services import load_db_inputs
+    from ..validator import validate
+    rep = validate(load_db_inputs(db)).to_dict()
+    if rep["summary"]["errors"]:
+        db.rollback()
+        msgs = [i["message"] for i in rep.get("issues", []) if i.get("severity") == "error"][:5]
+        raise HTTPException(422, "บันทึกไม่ได้ เพราะทำให้ข้อมูลไม่ผ่านการตรวจ: " + " · ".join(msgs))
+
+
+@router.get("/activity-templates", dependencies=[Depends(current_user)])
+def list_templates(db: Session = Depends(get_db)) -> dict:
+    applied = {s.subject_id for s in db.scalars(select(models.Subject).where(models.Subject.subject_id.like("ACT-%"))).all()}
+    return {"templates": [{**t, "applied": f"ACT-{t['key']}" in applied} for t in _templates(db)]}
+
+
+@router.post("/activity-templates/preview", dependencies=[Depends(current_user)])
+def preview_template(body: TemplateIn, db: Session = Depends(get_db)) -> dict:
+    return _plan(db, _resolve(db, body))
+
+
+@router.post("/activity-templates/apply", dependencies=[Depends(require_admin)])
+def apply_template(body: TemplateIn, db: Session = Depends(get_db)) -> dict:
+    tpl = _resolve(db, body)
+    key, sid = tpl["key"], tpl["subject_id"]
+    _remove(db, key)                          # applying again replaces the previous rows of this template
+    plan = _plan(db, tpl)
+    db.add(models.Subject(subject_id=sid, name=tpl["name"], department=ACT_DEPARTMENT, periods_per_week=len(tpl["periods"]),
+                          room_type="general", credits=None))
+    db.flush()
+    created = {"assignments": 0, "fixed_slot": 0, "reserved": 0}
+    for g in plan["groups"]:
+        for p in tpl["periods"]:
+            cell = f"{tpl['day']}{p}"
+            if g["status"] == "assign":
+                db.add(models.Constraint(constraint_id=f"FX-{key}-{g['class_id']}-{cell}"[:32], constraint_type="fixed_slot",
+                                         target_type="class", target_id=g["class_id"], day=tpl["day"], period=p, value=sid,
+                                         priority="hard", note=tpl["name"]))
+                created["fixed_slot"] += 1
+            else:
+                db.add(models.Constraint(constraint_id=f"RS-{key}-{g['class_id']}-{cell}"[:32], constraint_type="unavailable",
+                                         target_type="class", target_id=g["class_id"], day=tpl["day"], period=p, value=None,
+                                         priority="hard", note=f"{tpl['name']} (กันเวลา)"))
+                created["reserved"] += 1
+        if g["status"] == "assign":
+            db.add(models.TeachingAssignment(assignment_id=f"ACT-{key}-{g['class_id']}"[:32], teacher_id=g["teacher_id"],
+                                             subject_id=sid, class_id=g["class_id"], periods_per_week=len(tpl["periods"])))
+            created["assignments"] += 1
+    db.flush()
+    _gate(db)
+    db.add(models.ImportLog(source="planning", datasets="subjects,teaching_assignments,constraints",
+                            rows_imported=sum(created.values()) + 1, errors=0, warnings=0, status="success"))
+    db.commit()
+    return {"subject_id": sid, "created": created, "groups": plan["groups"], "warnings": plan["warnings"]}
+
+
+@router.delete("/activity-templates/{key}", dependencies=[Depends(require_admin)])
+def remove_template(key: str, db: Session = Depends(get_db)) -> dict:
+    n = _remove(db, key.upper())
+    _gate(db)
+    db.commit()
+    return {"removed": n}

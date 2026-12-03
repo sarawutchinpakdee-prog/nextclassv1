@@ -32,7 +32,7 @@ DEFAULT_DEPARTMENT = "ทั่วไป"
 ROLES: dict[str, set[str]] = {
     "teacher": {"teacher_id", "teacher_name"},
     "subject": {"subject_id", "subject_name", "theory", "practice"},
-    "room": {"room_id", "room_name"},
+    "room": {"room_id", "room_name"},   # optional: room_type, capacity
     "student_group": {"group_id", "group_name"},
     "timeslot": {"timeslot_id", "day", "period"},
     "teach": {"teacher_id", "subject_id"},
@@ -144,9 +144,16 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
 
     if "room" in parsed:
         rows = _dedupe(parsed["room"][1], "room_id", "room", notes)
+        typed = any(r.get("room_type") for r in rows)
         out.append(("rooms.csv", _csv(["room_id", "name", "room_type", "capacity", "building"],
-                                      [[r["room_id"], r.get("room_name") or r["room_id"], DEFAULT_ROOM_TYPE, DEFAULT_ROOM_CAPACITY, ""] for r in rows])))
-        notes.append(Note("info", "adapter_default", f"ห้อง: ไม่มีประเภทและความจุในไฟล์ต้นทาง — ใช้ general และ {DEFAULT_ROOM_CAPACITY} ที่นั่ง"))
+                                      [[r["room_id"], r.get("room_name") or r["room_id"], r.get("room_type") or DEFAULT_ROOM_TYPE,
+                                        r.get("capacity") or DEFAULT_ROOM_CAPACITY, ""] for r in rows])))
+        if typed:
+            notes.append(Note("info", "adapter_default", "ห้อง: ใช้ประเภทห้องจากคอลัมน์ room_type (ห้องที่ไม่ระบุ = general)"))
+        else:
+            notes.append(Note("info", "adapter_default", f"ห้อง: ไม่มีประเภทและความจุในไฟล์ต้นทาง — ใช้ general และ {DEFAULT_ROOM_CAPACITY} ที่นั่ง",
+                              "วิชาที่มีคาบปฏิบัติจะได้ห้องปฏิบัติเมื่อกำหนดประเภทห้อง (เช่น computer_lab) — เพิ่มคอลัมน์ room_type ใน room.csv "
+                              "หรือแก้ในหน้าจัดการข้อมูล"))
 
     if "student_group" in parsed:
         rows = _dedupe(parsed["student_group"][1], "group_id", "student_group", notes)
@@ -184,17 +191,25 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
                               "เพิ่มแถว teacher_id,subject_id ใน teach.csv"))
             continue
         if len(ts) > 1:
-            notes.append(Note("warning", "adapter_many_teachers", f"วิชา {s} มีครูสอนได้ {len(ts)} คน ({', '.join(ts)}) — ใช้ {ts[0]} สำหรับกลุ่ม {g}",
-                              "ถ้าต้องการครูคนอื่น แก้ที่หน้าจัดการข้อมูล หรือสั่ง AI: \"บังคับให้ " + g + " เรียน " + s + " กับ " + ts[1] + "\""))
-        p = ""
+            notes.append(Note("info", "adapter_many_teachers",
+                              f"วิชา {s} มีครูสอนได้ {len(ts)} คน ({', '.join(ts)}) — กลุ่ม {g}: ระบบจะเลือกครูให้เองตอนจัดตาราง "
+                              "โดยไม่ให้ชนกันและเกลี่ยภาระสอน",
+                              "ถ้าต้องการล็อกครูคนใดคนหนึ่ง สั่ง AI: \"บังคับให้ " + g + " เรียน " + s + " กับ " + ts[1] + "\""))
+        p, prac = "", ""
         if s in subjects:
             try:
-                p = int(float(subjects[s].get("theory") or 0)) + int(float(subjects[s].get("practice") or 0))
+                th, pr = int(float(subjects[s].get("theory") or 0)), int(float(subjects[s].get("practice") or 0))
+                p, prac = th + pr, (pr or "")
             except ValueError:
-                p = ""
+                p, prac = "", ""
         n += 1
-        table.append([f"A{n:03d}", ts[0], s, g, p])
-    out.append(("teaching_assignments.csv", _csv(["assignment_id", "teacher_id", "subject_id", "class_id", "periods_per_week"], table)))
+        table.append([f"A{n:03d}", ts[0], s, g, p, "|".join(ts[1:]), prac])
+    out.append(("teaching_assignments.csv", _csv(["assignment_id", "teacher_id", "subject_id", "class_id", "periods_per_week",
+                                                  "alt_teacher_ids", "practice_periods"], table)))
+    if any(row[6] for row in table):
+        notes.append(Note("info", "adapter_practice_split",
+                          "แยกคาบทฤษฎีกับคาบปฏิบัติตามคอลัมน์ theory / practice ของ subject.csv — คาบปฏิบัติจะได้ห้องปฏิบัติ "
+                          "และจัดเป็นช่วงต่อเนื่อง (S16) คาบทฤษฎีใช้ห้องทั่วไป"))
     if not any(k == "constraints.csv" for k, _ in out):
         out.append(("constraints.csv", _csv(["constraint_id", "constraint_type", "target_type", "target_id", "day", "period", "value", "priority", "note"], [])))
     missing = [r for r in ("teacher", "subject", "room", "student_group", "timeslot") if r not in parsed]

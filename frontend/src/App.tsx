@@ -25,6 +25,8 @@ function AuthGate() {
     if (loading) return <div className="p-8"><PageSkeleton cards={3} /></div>;
     return <div className="p-8"><ApiErrorState error={err ?? `HTTP ${status}`} onRetry={() => window.location.reload()} /></div>;
   }
+  // No account exists yet (backend "dev" mode): never open the app without signing in — show the first-Admin setup.
+  if (me.mode === "dev") return <LoginPage />;
   if (me.must_change_password) return <ChangePasswordPage me={me} forced />;
   if (me.role === "teacher" || me.role === "student") {
     return (

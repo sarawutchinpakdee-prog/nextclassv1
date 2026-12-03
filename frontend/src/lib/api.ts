@@ -13,6 +13,7 @@ import type {
 // enforces them on every request.
 const AUTH_KEY = "nextclass.auth";
 export interface AuthState { role: "admin" | "viewer"; token: string; user: string }
+export type LoginAs = "admin" | "teacher" | "student";
 export function getAuth(): AuthState {
   try {
     const v = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
@@ -94,8 +95,12 @@ export const api = {
     return new File([await res.blob()], filename, { type: "text/csv" });
   },
   // ---- Accounts
-  login: (username: string, password: string) => request<LoginResult>("/auth/login", json({ username, password })),
+  login: (username: string, password: string, login_as?: LoginAs) =>
+    request<LoginResult>("/auth/login", json({ username, password, login_as })),
   logout: () => request<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  setupStatus: () => request<{ needs_setup: boolean; allowed: boolean }>("/auth/setup"),
+  setupFirstAdmin: (username: string, display_name: string, password: string) =>
+    request<LoginResult>("/auth/setup", json({ username, display_name, password })),
   changePassword: (current_password: string, new_password: string) =>
     request<LoginResult>("/auth/change-password", json({ current_password, new_password })),
   users: () => request<UsersData>("/users"),

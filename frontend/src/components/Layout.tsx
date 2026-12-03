@@ -10,6 +10,7 @@ import { usePerms } from "../lib/me";
 import type { Me } from "../lib/types";
 import { useMediaQuery, useOnline } from "../lib/useMediaQuery";
 import { OfflineBanner } from "./states";
+import { NongTimeProvider, NongTimeWidget } from "./NongTime";
 
 const NAV = [
   { to: "/", label: "แดชบอร์ด", short: "หน้าแรก", en: "Dashboard", icon: LayoutDashboard, mobile: true },
@@ -17,7 +18,7 @@ const NAV = [
   { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true },
   { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true },
   { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true },
-  { to: "/copilot", label: "AI Copilot", short: "AI", en: "Copilot", icon: Bot },
+  { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot },
   { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true },
   { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database },
   { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck },
@@ -62,6 +63,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const primary = nav.filter((n) => n.mobile);
   const rest = nav.filter((n) => !n.mobile);
   return (
+    <NongTimeProvider>
     <div className={cn("min-h-screen transition-[padding] duration-300 print:pl-0", isCollapsed ? "md:pl-24" : "md:pl-72")}>
       {/* Sidebar: full on desktop, collapsible rail on tablet */}
       <aside className={cn("fixed inset-y-0 left-0 z-30 hidden p-4 transition-[width] duration-300 md:block print:hidden", isCollapsed ? "w-24" : "w-72")}>
@@ -103,7 +105,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         {!online && <div className="mt-2"><OfflineBanner /></div>}
       </header>
 
-      <main className="px-4 pb-28 pt-6 sm:px-6 md:px-8 md:pb-10 print:p-0">
+      <main className="px-4 pb-40 pt-6 sm:px-6 md:px-8 md:pb-24 print:p-0">
         <AnimatePresence mode="wait">
           <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {children}
@@ -147,7 +149,10 @@ export default function Layout({ children }: { children: ReactNode }) {
           </motion.div>
         )}
       </AnimatePresence>
+      {/* น้องไทม์ AI: floating chat (staff get the full Copilot) */}
+      <NongTimeWidget />
     </div>
+    </NongTimeProvider>
   );
 }
 
@@ -156,6 +161,7 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
   const online = useOnline();
   const loc = useLocation();
   return (
+    <NongTimeProvider>
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
@@ -169,7 +175,10 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
         </div>
         {!online && <div className="mt-2"><OfflineBanner /></div>}
       </header>
-      <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8 print:p-0">{children}</main>
+      <main className="px-4 pb-24 pt-6 sm:px-6 md:px-8 print:p-0">{children}</main>
+      {/* น้องไทม์ AI: answers only from this account's own timetable (enforced by the backend) */}
+      <NongTimeWidget personal />
     </div>
+    </NongTimeProvider>
   );
 }

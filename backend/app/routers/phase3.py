@@ -15,10 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..auth import permissions, User, current_identity, current_user, require_admin
+from ..auth import permissions, User, current_account, current_identity, current_user, require_admin
 from ..config import get_settings
+from ..copilot.howto import howto_suggestions
+from ..copilot.personal import personal_chat, personal_suggestions
 from ..copilot.pipeline import process_message
-from ..copilot.providers import GeminiProvider, ProviderError, get_provider
+from ..copilot.providers import ProviderError, get_provider
 from ..database import get_db
 from ..engine import SolverConfig
 from ..engine.constraints import ConstraintError, ConstraintInstance, compile_set, registry_overview
@@ -125,36 +127,42 @@ SUGGESTIONS = [
 
 
 @router.post("/copilot/chat")
-def chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+def chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(current_account)) -> dict[str, Any]:
+    if not user.is_staff:  # teacher / student: read-only, answers built only from their own part of the timetable
+        return personal_chat(db, user, req.message, req.conversation_id)
     return process_message(db, user, req.message, req.conversation_id)
 
 
 @router.get("/copilot/suggestions")
-def suggestions(user: User = Depends(current_user)) -> list[dict[str, Any]]:
-    return [s for s in SUGGESTIONS if user.is_admin or not s["mutates"]]
+def suggestions(user: User = Depends(current_account)) -> list[dict[str, Any]]:
+    if not user.is_staff:
+        return personal_suggestions(user)
+    return [s for s in SUGGESTIONS if user.is_admin or not s["mutates"]] + howto_suggestions(user.role)
 
 
 @router.get("/copilot/status")
 def copilot_status(probe: bool = False, user: User = Depends(current_user)) -> dict[str, Any]:
-    """API connection status. `probe=true` makes one tiny real call to Gemini (only when a key is configured)."""
+    """API connection status. `probe=true` makes one tiny real call to the configured AI service (only when a key is set)."""
     s = get_settings()
     out: dict[str, Any] = {"configured_provider": s.ai_provider, "gemini_key_configured": bool(s.gemini_api_key),
-                           "gemini_model": s.gemini_model}
+                           "gemini_model": s.gemini_model, "ai_key_configured": bool(s.ai_api_key),
+                           "ai_base_url": s.ai_base_url, "ai_model": s.ai_model}
     try:
         prov = get_provider()
     except ProviderError as exc:
-        return {**out, "active_provider": "rule_based", "connected": False, "message": exc.message}
-    out["active_provider"] = prov.name
+        return {**out, "active_provider": "rule_based", "active_model": None, "connected": False, "message": exc.message}
+    out["active_provider"], out["active_model"] = prov.name, prov.model
+    label = "Gemini" if prov.name == "gemini" else "บริการ AI (OpenAI-compatible)"
     if prov.name == "rule_based":
-        out.update(connected=False, message="ไม่ได้ตั้งค่า GEMINI_API_KEY — ใช้ตัวแปลคำสั่งแบบกฎ (rule-based) ที่รองรับรูปแบบคำสั่งที่กำหนดเท่านั้น")
-    elif probe and isinstance(prov, GeminiProvider):
+        out.update(connected=False, message="ยังไม่ได้ตั้งค่า API key ของ AI — ใช้ตัวแปลคำสั่งแบบกฎ (rule-based) ที่รองรับรูปแบบคำสั่งที่กำหนดเท่านั้น")
+    elif probe and hasattr(prov, "probe"):
         try:
             prov.probe()
-            out.update(connected=True, message="เชื่อมต่อ Gemini สำเร็จ")
+            out.update(connected=True, message=f"เชื่อมต่อ{label}สำเร็จ")
         except ProviderError as exc:
             out.update(connected=False, message=exc.message, error_code=exc.code)
     else:
-        out.update(connected=None, message="ตั้งค่า Gemini แล้ว (ยังไม่ได้ทดสอบการเชื่อมต่อ — ใช้ ?probe=true)")
+        out.update(connected=None, message=f"ตั้งค่า{label}แล้ว (ยังไม่ได้ทดสอบการเชื่อมต่อ — กดปุ่มทดสอบ)")
     return out
 
 

@@ -2,8 +2,11 @@ import { motion } from "framer-motion";
 import { Download, FileDown, Info, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import ActivityTemplates from "../components/ActivityTemplates";
+import TeacherAvailability from "../components/TeacherAvailability";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
+import { usePerms } from "../lib/me";
 import { DATASET_META, DATASET_ORDER, DAY_TH, ROOM_TYPE_TH, cn } from "../lib/meta";
 import { useAsync } from "../lib/useAsync";
 
@@ -19,6 +22,9 @@ export default function DataPage() {
   const specs = useAsync(() => api.datasets(), []);
   const rows = useAsync(() => api.rows(active, debounced), [active, debounced]);
   const spec = specs.data?.find((s) => s.key === active);
+  const perms = usePerms();
+  const [teacherSel, setTeacherSel] = useState<string | null>(null);
+  const isTeachers = active === "teachers";
 
   return (
     <>
@@ -71,7 +77,11 @@ export default function DataPage() {
                   </thead>
                   <tbody className="divide-y divide-sage-50 bg-white/60">
                     {rows.data.rows.map((r, i) => (
-                      <tr key={String(r[spec.primary_key] ?? i)} className="transition hover:bg-sage-50/60">
+                      <tr key={String(r[spec.primary_key] ?? i)}
+                        onClick={isTeachers ? () => setTeacherSel(String(r.teacher_id)) : undefined}
+                        title={isTeachers ? "คลิกเพื่อกำหนดเวลาที่ไม่ว่าง" : undefined}
+                        className={cn("transition hover:bg-sage-50/60", isTeachers && "cursor-pointer",
+                          isTeachers && teacherSel === String(r.teacher_id) && "bg-sage-100/70")}>
                         {spec.columns.map((c) => <td key={c.name} className={cn("whitespace-nowrap px-3 py-2", c.name === spec.primary_key && "font-semibold text-ink-900")}>{fmt(c.name, r[c.name])}</td>)}
                       </tr>
                     ))}
@@ -80,6 +90,11 @@ export default function DataPage() {
               </div>
             )
           )}
+          {isTeachers && rows.data && rows.data.rows.length > 0 && !teacherSel && (
+            <p className="mt-3 text-xs text-ink-500">คลิกแถวครูเพื่อกำหนดคาบที่ครูไม่ว่างด้วยตาราง (ไม่ต้องเขียน constraints.csv เอง)</p>
+          )}
+          {isTeachers && teacherSel && <TeacherAvailability teacherId={teacherSel} isAdmin={perms.isAdmin} />}
+          {active === "constraints" && <ActivityTemplates isAdmin={perms.isAdmin} onChanged={() => { void rows.reload(); void specs.reload(); }} />}
         </Card>
 
         <Card delay={0.05}>

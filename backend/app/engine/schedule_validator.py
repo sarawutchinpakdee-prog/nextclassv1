@@ -61,6 +61,7 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
     assigns = {a.id: a for a in p.assignments}
     teaching = {s.id: s for s in p.slots}
     pairs = {(a.group_id, a.subject_id): a for a in p.assignments}
+    flex_teacher: dict[str, str] = {}
 
     def add(cid: str, desc: str, ents: dict, es: list, day=None, period=None):
         v.append(Violation(cid, "critical", desc, ents, day, period, [dict(e) for e in es]))
@@ -76,8 +77,18 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
             add("H04", f"รายการอ้าง {a.id} แต่กลุ่ม/วิชาไม่ตรงกับการมอบหมาย ({a.group_id}/{a.subject_id})",
                 {"assignment": a.id, "class": e["class_id"], "subject": e["subject_id"]}, [e], e.get("day"), e.get("period"))
         checked["H05"] += 1
-        expected = pairs.get((e["class_id"], e["subject_id"]))
-        if expected is not None and expected.teacher_id != e["teacher_id"]:
+        expected = a if a is not None and (a.group_id, a.subject_id) == (e["class_id"], e["subject_id"]) \
+            else pairs.get((e["class_id"], e["subject_id"]))
+        if a is not None and a.flexible:   # the solver chose one of the candidate teachers
+            if e["teacher_id"] not in a.candidates:
+                add("H05", f"วิชา {e['subject_id']} ของ {e['class_id']} ต้องสอนโดยครูคนใดคนหนึ่งใน {', '.join(a.candidates)} แต่จัดให้ {e['teacher_id']}",
+                    {"teacher": e["teacher_id"], "expected_teacher": "|".join(a.candidates), "class": e["class_id"],
+                     "subject": e["subject_id"]}, [e], e.get("day"), e.get("period"))
+            elif a.id in flex_teacher and flex_teacher[a.id] != e["teacher_id"]:
+                add("H05", f"{a.id} ({e['subject_id']}/{e['class_id']}) ต้องสอนโดยครูคนเดียวทุกคาบ แต่พบทั้ง {flex_teacher[a.id]} และ {e['teacher_id']}",
+                    {"assignment": a.id, "teacher": e["teacher_id"], "expected_teacher": flex_teacher[a.id]}, [e], e.get("day"), e.get("period"))
+            flex_teacher.setdefault(a.id, e["teacher_id"])
+        elif expected is not None and expected.teacher_id != e["teacher_id"]:
             add("H05", f"วิชา {e['subject_id']} ของ {e['class_id']} ต้องสอนโดย {expected.teacher_id} แต่จัดให้ {e['teacher_id']}",
                 {"teacher": e["teacher_id"], "expected_teacher": expected.teacher_id, "class": e["class_id"],
                  "subject": e["subject_id"]}, [e], e.get("day"), e.get("period"))
@@ -101,11 +112,16 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
                     {"room": room.id, "class": grp.id, "capacity": room.capacity, "students": grp.students},
                     [e], e.get("day"), e.get("period"))
             if subj:
-                ok_type = room.type == subj.room_type or (
-                    subj.room_type == "general" and allow_general_in_special_rooms and room.type in FLEX_ROOM_TYPES)
+                if a is not None and a.subject_id == subj.id:
+                    ok_type, req = p.room_type_ok(a, room, allow_general_in_special_rooms), p.required_room_type(a)
+                else:
+                    req = subj.room_type
+                    ok_type = room.type == subj.room_type or (
+                        subj.room_type == "general" and allow_general_in_special_rooms and room.type in FLEX_ROOM_TYPES)
                 if not ok_type:
-                    add("H10", f"วิชา {subj.id} ต้องใช้ห้องประเภท {subj.room_type} แต่จัดในห้อง {room.id} ({room.type})",
-                        {"room": room.id, "subject": subj.id, "required_type": subj.room_type, "room_type": room.type},
+                    what = "ห้องปฏิบัติ" if req == "practical" else f"ห้องประเภท {req}"
+                    add("H10", f"วิชา {subj.id} ต้องใช้{what} แต่จัดในห้อง {room.id} ({room.type})",
+                        {"room": room.id, "subject": subj.id, "required_type": req, "room_type": room.type},
                         [e], e.get("day"), e.get("period"))
 
     # H01 / H02 / H03 collisions

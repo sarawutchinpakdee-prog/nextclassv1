@@ -25,8 +25,8 @@ def _entries(p, res) -> list[dict[str, Any]]:
     out = []
     for e in res.entries:
         a, s = amap[e.assignment_id], smap[e.slot_id]
-        out.append({"assignment_id": a.id, "teacher_id": a.teacher_id, "subject_id": a.subject_id, "class_id": a.group_id,
-                    "room_id": e.room_id, "slot_id": s.id, "day": s.day, "period": s.period})
+        out.append({"assignment_id": a.id, "teacher_id": getattr(e, "teacher_id", None) or a.teacher_id,
+                    "subject_id": a.subject_id, "class_id": a.group_id, "room_id": e.room_id, "slot_id": s.id, "day": s.day, "period": s.period})
     return out
 
 

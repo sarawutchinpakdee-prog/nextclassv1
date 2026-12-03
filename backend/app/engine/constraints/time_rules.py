@@ -297,7 +297,7 @@ class SubjectTimeRestriction(SlotBlockType):
             if params.subject_ids:
                 if a.subject_id not in params.subject_ids:
                     continue
-            elif not (subj and subj.practical):
+            elif not p.is_practical(a):
                 continue
             if params.group_id and a.group_id != params.group_id:
                 continue

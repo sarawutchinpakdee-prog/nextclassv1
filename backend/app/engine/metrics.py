@@ -78,7 +78,7 @@ def soft_penalties(p: Problem, entries: list[dict[str, Any]], max_consecutive_th
             pen["S11"] += ex
             details["S11"].append({"class": g, "daily_loads": dict(zip(days, loads)), "excess_range": ex})
         for a in al:
-            if p.subjects[a.subject_id].practical:
+            if p.is_practical(a):
                 continue
             for d in days:
                 c = day_load(a_slots[a.id], d)
@@ -86,7 +86,8 @@ def soft_penalties(p: Problem, entries: list[dict[str, Any]], max_consecutive_th
                     pen["S11"] += c - 1
                     details["S11"].append({"assignment": a.id, "subject": a.subject_id, "class": g, "day": d, "same_day": c})
 
-    for t, al in bt.items():
+    for t in dict.fromkeys([*bt, *t_slots]):
+        al = bt.get(t, [])
         loads = []
         for d in days:
             _, load, gaps = _span_gaps(p, t_slots[t], d)
@@ -94,14 +95,15 @@ def soft_penalties(p: Problem, entries: list[dict[str, Any]], max_consecutive_th
             if gaps:
                 pen["S13"] += gaps
                 details["S13"].append({"teacher": t, "day": d, "gaps": gaps})
-        ex = max(0, max(loads) - min(loads) - p.range_baseline(sum(a.periods for a in al))) if loads else 0
+        week = len(t_slots[t]) if t_slots[t] else sum(a.periods for a in al)
+        ex = max(0, max(loads) - min(loads) - p.range_baseline(week)) if loads else 0
         if ex:
             pen["S14"] += ex
             details["S14"].append({"teacher": t, "daily_loads": dict(zip(days, loads)), "excess_range": ex})
 
     k = max_consecutive_theory
     for g, al in bg.items():
-        theory_slots = set().union(*[a_slots[a.id] for a in al if not p.subjects[a.subject_id].practical] or [set()])
+        theory_slots = set().union(*[a_slots[a.id] for a in al if not p.is_practical(a)] or [set()])
         for d in days:
             for w in p.runs(d, k + 1):
                 if all(s.id in theory_slots for s in w):
@@ -109,7 +111,7 @@ def soft_penalties(p: Problem, entries: list[dict[str, Any]], max_consecutive_th
                     details["S15"].append({"class": g, "day": d, "from_period": w[0].period, "length": k + 1})
 
     for a in p.assignments:
-        if not p.subjects[a.subject_id].practical or a.periods < 2:
+        if not p.is_practical(a) or a.periods < 2:
             continue
         pairs = sum(1 for d in days for s1, s2 in p.adjacent_pairs(d) if s1.id in a_slots[a.id] and s2.id in a_slots[a.id])
         deficit = max(0, a.periods // 2 - pairs)
@@ -211,7 +213,7 @@ def quality_metrics(p: Problem, entries: list[dict[str, Any]], pen: dict[str, in
     hard_total = len(hard_checks or []) or 10
     # teacher workload balance: 100 * (1 - mean coefficient of variation of daily loads)
     cvs = []
-    for t, al in p.by_teacher().items():
+    for t in dict.fromkeys([*p.by_teacher(), *(e["teacher_id"] for e in entries)]):
         loads = [sum(1 for e in entries if e["teacher_id"] == t and e["day"] == d) for d in days]
         mean = statistics.mean(loads) if loads else 0
         if mean > 0:
@@ -240,7 +242,7 @@ def quality_metrics(p: Problem, entries: list[dict[str, Any]], pen: dict[str, in
         by_type[rt] = {"used": u, "available": len(ids) * len(p.slots),
                        "pct": round(100 * u / (len(ids) * len(p.slots)), 1) if ids and p.slots else 0.0}
     # practical blocks
-    desired = sum(a.periods // 2 for a in p.assignments if p.subjects[a.subject_id].practical and a.periods >= 2)
+    desired = sum(a.periods // 2 for a in p.assignments if p.is_practical(a) and a.periods >= 2)
     practical = round(100 * (desired - pen.get("S16", 0)) / desired, 1) if desired else 100.0
     return {
         "constraint_satisfaction": {"hard_passed": hard_ok, "hard_total": hard_total,

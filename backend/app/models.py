@@ -68,6 +68,8 @@ class TeachingAssignment(Base):
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.subject_id"))
     class_id: Mapped[str] = mapped_column(ForeignKey("classes.class_id"))
     periods_per_week: Mapped[int] = mapped_column(Integer)
+    alt_teacher_ids: Mapped[str | None] = mapped_column(String(300), nullable=True)  # "T02|T03": solver may choose
+    practice_periods: Mapped[int | None] = mapped_column(Integer, nullable=True)     # practice part (rest = theory)
 
     teacher = relationship(Teacher)
     subject = relationship(Subject)

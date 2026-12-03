@@ -125,6 +125,10 @@ export interface CopilotStatus {
   configured_provider: string;
   gemini_key_configured: boolean;
   gemini_model: string;
+  ai_key_configured?: boolean;
+  ai_base_url?: string;
+  ai_model?: string;
+  active_model?: string | null;
   active_provider: string;
   connected: boolean | null;
   message: string;
@@ -172,7 +176,7 @@ export interface Proposal {
 export interface ChatResponse {
   interaction_id: number;
   conversation_id: string;
-  status: "answered" | "proposal_draft" | "clarify" | "rejected" | "error" | "no_schedule";
+  status: "answered" | "proposal_draft" | "clarify" | "rejected" | "error" | "no_schedule" | "out_of_scope";
   message: string;
   intent: string | null;
   provider: { name: string; model: string | null };

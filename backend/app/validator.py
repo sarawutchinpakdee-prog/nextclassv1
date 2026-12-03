@@ -410,11 +410,23 @@ def cross_validate(data: dict[str, list[dict[str, Any]]], report: Report) -> Non
     load: Counter[str] = Counter()
     class_load: Counter[str] = Counter()
     for a in assignments:
+        alts = [t for t in re.split(r"[|;,\s]+", str(a.get("alt_teacher_ids") or "")) if t]
+        for t in alts:   # candidate teachers: the solver chooses one, so their load is not known yet
+            load[t] += 0
+            if t not in teachers and teachers:
+                report.add("error", "fk_missing", "teaching_assignments", f"'alt_teacher_ids' = '{t}' ไม่พบใน teachers.csv",
+                           row=a["_line"], column="alt_teacher_ids", value=t, suggestion=_did_you_mean(t, sorted(teachers)))
         if a.get("periods_per_week"):
-            if a.get("teacher_id"):
+            if a.get("teacher_id") and not [t for t in alts if t != a["teacher_id"]]:
                 load[a["teacher_id"]] += a["periods_per_week"]
+            elif a.get("teacher_id"):
+                load[a["teacher_id"]] += 0
             if a.get("class_id"):
                 class_load[a["class_id"]] += a["periods_per_week"]
+        if a.get("practice_periods") and a.get("periods_per_week") and a["practice_periods"] > a["periods_per_week"]:
+            report.add("error", "practice_exceeds_periods", "teaching_assignments",
+                       f"คาบปฏิบัติ ({a['practice_periods']}) มากกว่าคาบ/สัปดาห์ ({a['periods_per_week']})",
+                       row=a["_line"], column="practice_periods", suggestion="practice_periods ต้องไม่เกิน periods_per_week")
         subj = subjects.get(a.get("subject_id"))
         if subj and a.get("periods_per_week") and subj.get("periods_per_week") and a["periods_per_week"] != subj["periods_per_week"]:
             report.add("info", "periods_differ", "teaching_assignments",

@@ -36,7 +36,13 @@ class Settings(BaseSettings):
     login_lock_minutes: int = 15                    # ... for this long
     login_ip_max_failures: int = 30                 # wrong logins from one IP address per lock window
     # ---- Phase 3: AI Copilot. The key is read from the environment only and never logged or stored.
-    ai_provider: str = "auto"            # auto | gemini | rule_based
+    ai_provider: str = "auto"            # auto | gemini | openai_compatible | rule_based
+    # OpenAI-compatible service (POST {AI_BASE_URL}/chat/completions with "Authorization: Bearer <AI_API_KEY>"), e.g. tokenme
+    ai_base_url: str = ""
+    ai_api_key: str = ""
+    ai_model: str = ""
+    ai_timeout_seconds: float = 30.0
+    ai_json_mode: bool = False           # also send response_format=json_object (only if the service supports it)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"

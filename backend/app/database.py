@@ -54,7 +54,8 @@ def init_db() -> None:
 
 # Phase 3: columns added to existing Phase 2 tables. create_all() does not alter existing
 # tables, so add them here (portable ALTER TABLE ... ADD COLUMN, SQLite and PostgreSQL).
-_ADDED_COLUMNS = {"schedule_runs": {"purpose": "VARCHAR(20)", "constraint_set": "JSON"}}
+_ADDED_COLUMNS = {"schedule_runs": {"purpose": "VARCHAR(20)", "constraint_set": "JSON"},
+                  "teaching_assignments": {"alt_teacher_ids": "VARCHAR(300)", "practice_periods": "INTEGER"}}
 
 
 def migrate(eng: Engine | None = None) -> None:

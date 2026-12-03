@@ -26,7 +26,9 @@ from ..engine.problem import build_problem
 from ..proposals import audit, create_draft, current_run, proposal_dict, run_entries
 from ..scheduling import active_constraints, build, load_records, make_config
 from . import analysis
-from .providers import Provider, ProviderError, RuleBasedProvider, get_provider, is_thai
+from .howto import answer_howto
+from .scope import _INJECTION, REFUSAL_EN, REFUSAL_TH, check_scope
+from .providers import Provider, ProviderError, RuleBasedProvider, anonymise, get_provider, is_thai
 from .schemas import MUTATING_INTENTS, OBJECTIVES, CommandError, parse_command
 
 log = logging.getLogger("next_class.copilot")
@@ -55,6 +57,17 @@ def build_context(db: Session) -> dict[str, Any]:
             "days": p.days, "periods": sorted({s.period for s in p.slots}),
             "active_constraints": [{"id": c["id"], "type": c["type"]} for c in active_constraints(db)],
             "constraint_types": [t.meta() for t in REGISTRY.values()]}
+
+
+def entity_names(db: Session) -> dict[str, str]:
+    """Real name -> ID for every teacher, group, room and subject (used to anonymise text sent to an external AI)."""
+    r = load_records(db)
+    out: dict[str, str] = {}
+    for key, idf in (("subjects", "subject_id"), ("rooms", "room_id"), ("classes", "class_id"), ("teachers", "teacher_id")):
+        for x in r.get(key, []):
+            if x.get("name"):
+                out[str(x["name"]).strip()] = str(x[idf])
+    return out
 
 
 class Stages:
@@ -121,7 +134,26 @@ def process_message(db: Session, user: User, text: str, conversation_id: str | N
         return respond(db, user, conv, text, provider_name="none", model=None, raw=None, status="rejected", stages=stages,
                        started=started, message=f"คำสั่งยาวเกิน {MAX_PROMPT} ตัวอักษร",
                        error={"code": "prompt_too_long", "message": "ข้อความยาวเกิน", "details": []})
+    # ---- 0a. "how do I use the website?" -> prepared answer for this role (no AI call)
+    howto = None if _INJECTION.search(text) else answer_howto(text, user.role)
+    if howto:
+        stages.ok("interpretation", "howto")
+        for s in STAGE_ORDER[1:]:
+            stages.skip(s)
+        return respond(db, user, conv, text, provider_name="howto", model=None, raw=None, status="answered", stages=stages,
+                       started=started, message=howto, extra={"explanation_by": "template", "howto": True})
     ctx = build_context(db)
+    # ---- 0. scope guard: off-topic / role-change messages never reach an AI provider (saves the token budget)
+    ids = {*ctx["teachers"], *ctx["groups"], *ctx["rooms"], *(s["id"] for s in ctx["subjects"])}
+    scope = check_scope(text, ids, set(entity_names(db)))
+    if not scope.allowed:
+        stages.fail("interpretation", f"scope_guard: {scope.kind}") if scope.kind != "help" else stages.ok("interpretation", "scope_guard: help")
+        for s in STAGE_ORDER[1:]:
+            stages.skip(s, "นอกขอบเขต" if scope.kind != "help" else None)
+        return respond(db, user, conv, text, provider_name="scope_guard", model=None, raw=None,
+                       status="clarify" if scope.kind == "help" else "out_of_scope", stages=stages, started=started,
+                       message=scope.message, intent=None,
+                       error=None if scope.kind == "help" else {"code": scope.kind, "message": scope.message, "details": []})
     history = [r for r in db.scalars(select(models.AIInteraction.prompt).where(models.AIInteraction.conversation_id == conv,
                                                                               models.AIInteraction.user == user.name)
                                      .order_by(models.AIInteraction.id.desc()).limit(3)).all()][::-1]
@@ -133,7 +165,11 @@ def process_message(db: Session, user: User, text: str, conversation_id: str | N
         prov, note = RuleBasedProvider(), exc.message
     raw: str | None = None
     try:
-        raw = prov.interpret(text, ctx, history)
+        if prov.name == "rule_based":
+            raw = prov.interpret(text, ctx, history)
+        else:  # external service: send IDs only, never real names
+            names = entity_names(db)
+            raw = prov.interpret(anonymise(text, names), ctx, anonymise(history, names))
     except ProviderError as exc:
         if prov.name == "rule_based":
             stages.fail("interpretation", exc.message)
@@ -163,6 +199,13 @@ def process_message(db: Session, user: User, text: str, conversation_id: str | N
     stages.ok("schema", cmd.intent)
     command = cmd.model_dump()
     intent = cmd.intent
+    if intent == "out_of_scope":
+        for s in STAGE_ORDER[2:]:
+            stages.skip(s, "นอกขอบเขต")
+        msg = REFUSAL_TH if th else REFUSAL_EN  # fixed text: never relay free-form AI prose for a refusal
+        return respond(db, user, conv, text, provider_name=pname, model=pmodel, raw=raw, status="out_of_scope", stages=stages,
+                       started=started, message=msg, command=command, intent=intent,
+                       error={"code": "off_topic", "message": msg, "details": []}, extra={"provider_note": note})
     if intent == "clarify":
         for s in STAGE_ORDER[2:]:
             stages.skip(s)
@@ -284,7 +327,8 @@ def _answer(db, user, conv, text, cmd, command, intent, prov, raw, stages, start
     text_out = None
     if prov.name != "rule_based":
         try:
-            text_out = prov.narrate(text, _shrink(facts), lang)
+            names = entity_names(db)
+            text_out = prov.narrate(anonymise(text, names), anonymise(_shrink(facts), names), lang)
         except ProviderError as exc:
             note = (note + "; " if note else "") + exc.message + " — ใช้คำอธิบายจากแม่แบบแทน"
     explanation_by = prov.name if text_out else "template"

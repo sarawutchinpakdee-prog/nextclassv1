@@ -20,7 +20,7 @@ OBJECTIVES = {
     "group_practical_blocks": {"S16": 40},
 }
 ALLOWED_INTENTS = ("add_constraint", "remove_constraint", "analyze_schedule", "optimize_schedule", "reschedule_schedule",
-                   "explain_schedule", "clarify")
+                   "explain_schedule", "clarify", "out_of_scope")
 MUTATING_INTENTS = {"add_constraint", "remove_constraint", "optimize_schedule", "reschedule_schedule"}
 
 
@@ -82,8 +82,14 @@ class Clarify(_Base):
     reply: str | None = Field(None, max_length=1000)
 
 
+class OutOfScope(_Base):
+    """The AI's own refusal of a message that is not about this system (second layer after scope.py)."""
+    intent: Literal["out_of_scope"]
+    reply: str | None = Field(None, max_length=1000)
+
+
 Command = Annotated[AddConstraint | RemoveConstraint | AnalyzeSchedule | OptimizeSchedule | RescheduleSchedule
-                    | ExplainSchedule | Clarify, Field(discriminator="intent")]
+                    | ExplainSchedule | Clarify | OutOfScope, Field(discriminator="intent")]
 _adapter: TypeAdapter = TypeAdapter(Command)
 
 

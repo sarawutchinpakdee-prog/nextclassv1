@@ -97,7 +97,8 @@ def precheck(p: Problem) -> list[dict[str, Any]]:
                           assignment=a.id, subject=a.subject_id, group=a.group_id, room_type=subj.room_type))
         demand_type[subj.room_type] += a.periods
         # combined availability of teacher, group, subject
-        av = avail("teacher", a.teacher_id) & avail("class", a.group_id) & avail("subject", a.subject_id)
+        av_t = set().union(*(avail("teacher", t) for t in a.teacher_options))   # flexible: any candidate free
+        av = av_t & avail("class", a.group_id) & avail("subject", a.subject_id)
         if a.periods > len(av):
             out.append(_f("subject_overconstrained", "certain",
                           f"{a.id} ({a.subject_id}) ต้องการ {a.periods} คาบ แต่ช่วงที่ครู กลุ่ม และวิชาว่างตรงกันมีเพียง {len(av)} คาบ",
@@ -130,7 +131,7 @@ def precheck(p: Problem) -> list[dict[str, Any]]:
                               rule=r.id, slot=sid))
             if r.target_type == "class" and r.value:
                 for a in p.assignments:
-                    if a.group_id == r.target_id and a.subject_id == r.value and sid in p.blocked("teacher", a.teacher_id):
+                    if a.group_id == r.target_id and a.subject_id == r.value and not a.flexible and sid in p.blocked("teacher", a.teacher_id):
                         out.append(_f("conflicting_rules", "certain",
                                       f"{r.id} บังคับคาบ {sid} แต่ครู {a.teacher_id} ไม่พร้อม ({p.blocked('teacher', a.teacher_id)[sid]})",
                                       rule=r.id, slot=sid, teacher=a.teacher_id))

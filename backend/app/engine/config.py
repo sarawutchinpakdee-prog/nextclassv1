@@ -37,6 +37,9 @@ class SolverConfig(BaseSettings):
     # Phase 3: when re-solving from an existing timetable (warm start), penalise lessons placed in a slot
     # the old timetable did not use, so a small change moves few lessons. 0 = off (Phase 2 behaviour).
     weight_stability: int = Field(0, ge=0, le=100)
+    # When an assignment lists several candidate teachers (alt_teacher_ids), the solver picks one;
+    # this soft weight spreads the weekly load fairly over those teachers. 0 = off.
+    weight_teacher_load: int = Field(5, ge=0, le=100)
 
     # soft-constraint weights (relative importance; each term is normalised first)
     weight_s11: int = Field(10, ge=0, le=100)

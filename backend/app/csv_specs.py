@@ -148,6 +148,10 @@ _add(DatasetSpec(
         Column("subject_id", fk=("subjects", "subject_id"), description="รหัสวิชา", example="M21101"),
         Column("class_id", fk=("classes", "class_id"), description="รหัสกลุ่มผู้เรียน", example="M1-1"),
         Column("periods_per_week", "int", min=1, max=20, description="คาบ/สัปดาห์", example="3"),
+        Column("alt_teacher_ids", required=False,
+               description="ครูคนอื่นที่สอนวิชานี้ได้ คั่นด้วย | (ว่างได้) — ระบบจะเลือกครูให้เองพร้อมกับจัดเวลา", example=""),
+        Column("practice_periods", "int", required=False, min=0, max=20,
+               description="จำนวนคาบปฏิบัติในคาบ/สัปดาห์ (ที่เหลือเป็นทฤษฎี) — คาบปฏิบัติได้ห้องปฏิบัติและจัดเป็นช่วงต่อเนื่อง", example=""),
     ),
 ))
 _add(DatasetSpec(

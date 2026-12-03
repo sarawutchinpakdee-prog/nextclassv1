@@ -267,7 +267,8 @@ def test_teacher_and_student_see_only_their_timetable(client, anon):
                  "/api/copilot/status", "/api/audit", "/api/share", "/api/dashboard", "/api/validation"):
         for h in (t3, sb):
             assert anon.get(path, headers=h).status_code == 403, path
-    assert anon.post("/api/copilot/chat", json={"message": "hi"}, headers=sb).status_code == 403
+    # น้องไทม์ AI is open to them, but read-only and own-data only (see test_copilot_personal.py)
+    assert anon.post("/api/copilot/chat", json={"message": "hi"}, headers=sb).json()["status"] == "clarify"
     assert anon.delete("/api/data", headers=t3).status_code == 403
     fv = full.get("version_id") or 1
     assert anon.get(f"/api/timetable?version_id={fv}", headers=sb).status_code == 403
@@ -312,3 +313,41 @@ def test_create_admin_cli(client, capsys, monkeypatch):
     with SessionLocal() as db:
         acc = db.query(models.UserAccount).filter_by(username="root").one()
         assert acc.role == "admin" and acc.must_change_password is True
+
+
+def test_web_setup_creates_first_admin_once(client, anon, monkeypatch):
+    assert anon.get("/api/auth/setup").json() == {"needs_setup": True, "allowed": True}
+    weak = anon.post("/api/auth/setup", json={"username": "admin", "password": "12345678"})
+    assert weak.status_code == 422 and weak.json()["detail"]["code"] == "weak_password"
+    r = anon.post("/api/auth/setup", json={"username": "Admin", "display_name": "ฝ่ายวิชาการ", "password": STRONG})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["me"]["role"] == "admin" and body["me"]["mode"] == "account" and not body["me"]["must_change_password"]
+    assert anon.get("/api/auth/me", headers=bearer(body["access_token"])).json()["username"] == "admin"
+    # Setup closes for good: no second "first admin", dev headers stop working, normal login works.
+    assert anon.get("/api/auth/setup").json() == {"needs_setup": False, "allowed": False}
+    again = anon.post("/api/auth/setup", json={"username": "other", "password": STRONG})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "already_setup"
+    assert anon.get("/api/auth/me", headers=ADMIN_DEV).status_code == 401
+    login(anon, "admin", STRONG)
+
+
+def test_web_setup_disabled_in_production(client, anon, monkeypatch):
+    monkeypatch.setattr(type(get_settings()), "is_production", property(lambda self: True))
+    assert anon.get("/api/auth/setup").json() == {"needs_setup": True, "allowed": False}
+    r = anon.post("/api/auth/setup", json={"username": "admin", "password": STRONG})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "setup_disabled"
+
+
+def test_login_tab_must_match_account_role(client, anon):
+    make_admin(client, anon)
+    for tab, ok in (("admin", True), ("teacher", False), ("student", False), (None, True)):
+        body = {"username": "boss", "password": STRONG} | ({"login_as": tab} if tab else {})
+        res = anon.post("/api/auth/login", json=body)
+        if ok:
+            assert res.status_code == 200, res.text
+        else:
+            assert res.status_code == 403 and res.json()["detail"]["code"] == "wrong_role"
+            assert "access_token" not in res.json() and "ผู้ดูแลระบบ" in res.json()["detail"]["message"]
+    bad = anon.post("/api/auth/login", json={"username": "boss", "password": "wrong-pass-1", "login_as": "teacher"})
+    assert bad.status_code == 401 and bad.json()["detail"]["code"] != "wrong_role"  # wrong password never reveals the role

@@ -35,6 +35,7 @@ class Entry:
     assignment_id: str
     slot_id: str
     room_id: str
+    teacher_id: str | None = None   # set when the solver chose the teacher (flexible assignment)
 
 
 @dataclass
@@ -56,6 +57,10 @@ class _Builder:
         self.m = cp_model.CpModel()
         self.x: dict[tuple[str, str], cp_model.IntVar] = {}
         self.y: dict[tuple[str, str, str], cp_model.IntVar] = {}
+        # flexible assignments (several candidate teachers): z[a, t] = teacher t teaches a,
+        # w[a, t, s] = a is taught in slot s by teacher t (sum_t w == x, w <= z)
+        self.z: dict[tuple[str, str], cp_model.IntVar] = {}
+        self.w: dict[tuple[str, str, str], cp_model.IntVar] = {}
         self.assumptions: dict[int, dict[str, Any]] = {}  # literal index -> description
         self.assumption_lits: list = []
         self.penalties: dict[str, list[tuple[int, Any]]] = defaultdict(list)  # term -> [(coef, expr)]
@@ -105,7 +110,8 @@ class _Builder:
             # (in diagnose mode keep them and block through assumption literals instead).
             blocked: dict[str, str] = {}
             if not self.diagnose:
-                blocked.update(p.blocked("teacher", a.teacher_id))
+                if not a.flexible:   # flexible: per candidate teacher in _teacher_choice
+                    blocked.update(p.blocked("teacher", a.teacher_id))
                 blocked.update(p.blocked("class", a.group_id))
                 blocked.update(p.blocked("subject", a.subject_id))
             rooms = p.eligible_rooms(a)  # H10
@@ -123,6 +129,48 @@ class _Builder:
                     self.y[(a.id, s.id, r.id)] = yv
                     ys.append(yv)
                 self.m.Add(sum(ys) == xv)  # exactly one room when taught
+            if a.flexible:
+                self._teacher_choice(a)
+
+    def _teacher_choice(self, a: Assignment) -> None:
+        """One teacher from a.candidates teaches every period of a; a slot can only be taught by a
+        candidate who is available then (H08, teacher 'unavailable' rows)."""
+        p = self.p
+        cands = [t for t in a.candidates if t in p.teachers]
+        zs = []
+        for t in cands:
+            zv = self.m.NewBoolVar(f"z_{a.id}_{t}")
+            self.z[(a.id, t)] = zv
+            zs.append(zv)
+        self.m.AddExactlyOne(zs)
+        for t in cands:
+            blocked = p.blocked("teacher", t)
+            for s in p.slots:
+                xv = self.x.get((a.id, s.id))
+                if xv is None or s.id in blocked:
+                    continue
+                wv = self.m.NewBoolVar(f"w_{a.id}_{t}_{s.id}")
+                self.m.AddImplication(wv, self.z[(a.id, t)])
+                self.w[(a.id, t, s.id)] = wv
+        for s in p.slots:
+            xv = self.x.get((a.id, s.id))
+            if xv is not None:
+                self.m.Add(sum(self.w.get((a.id, t, s.id), 0) for t in cands) == xv)
+
+    def _t_occ_terms(self, t: str, slot_id: str) -> list:
+        """Lessons of teacher t in a slot: fixed assignments' x plus flexible assignments' w."""
+        if not hasattr(self, "_bt_fixed"):
+            self._bt_fixed, self._bt_flex = self.p.by_teacher(), self.p.flexible_by_teacher()
+        out = [self.x[(a.id, slot_id)] for a in self._bt_fixed.get(t, []) if (a.id, slot_id) in self.x]
+        out += [self.w[(a.id, t, slot_id)] for a in self._bt_flex.get(t, []) if (a.id, t, slot_id) in self.w]
+        return out
+
+    def _t_week(self, t: str):
+        """Weekly load of teacher t (expression)."""
+        slot_ids = [s.id for s in self.p.slots]
+        fixed = [v for a in self.p.by_teacher().get(t, []) for v in self._xs(a, slot_ids)]
+        flex = [a.periods * self.z[(a.id, t)] for a in self.p.flexible_by_teacher().get(t, []) if (a.id, t) in self.z]
+        return sum(fixed) + sum(flex)
 
     # ----------------------------------------------------------- hard
     def hard(self) -> None:
@@ -132,9 +180,10 @@ class _Builder:
         # H06 course hours fulfilment (H04/H05 hold by construction: only assignments exist as variables)
         for a in p.assignments:
             self.m.Add(sum(self._xs(a, [s.id for s in p.slots])) == a.periods)
+        teachers_used = p.all_teachers_in_use()
         for s in p.slots:
-            for t, al in bt.items():                                 # H01 teacher collision
-                xs = [self.x[(a.id, s.id)] for a in al if (a.id, s.id) in self.x]
+            for t in teachers_used:                                  # H01 teacher collision
+                xs = self._t_occ_terms(t, s.id)
                 if len(xs) > 1:
                     self.m.AddAtMostOne(xs)
             for g, al in bg.items():                                 # H03 group collision
@@ -147,11 +196,11 @@ class _Builder:
                     self.m.AddAtMostOne(vs)
 
         # weekly workload limit (part of H08 teacher availability)
-        for t, al in bt.items():
+        for t in teachers_used:
             teacher = p.teachers.get(t)
             if not teacher:
                 continue
-            total = sum(sum(self._xs(a, [s.id for s in p.slots])) for a in al)
+            total = self._t_week(t)
             if self.diagnose:
                 lit = self._lit(f"wk_{t}", {"constraint_id": "H08", "rule": None, "kind": "max_periods_per_week",
                                             "target": f"teacher {t}", "detail": f"ภาระสูงสุด {teacher.max_per_week} คาบ/สัปดาห์"})
@@ -215,10 +264,11 @@ class _Builder:
         bg, bt = p.by_group(), p.by_teacher()
         days = p.days
 
-        def span_terms(entity: str, assigns: list[Assignment], day: str):
+        def span_terms(entity: str, assigns: list[Assignment], day: str, occ_fn=None):
             """Return (occupancy vars, sum(in_span), load expr) for a group/teacher on a day."""
             ds = p.day_slots(day)
-            occ = [self._bool_eq(self._occ(assigns, s.id), f"occ_{entity}_{s.id}") for s in ds]
+            occ_of = occ_fn or (lambda sid: self._occ(assigns, sid))
+            occ = [self._bool_eq(occ_of(s.id), f"occ_{entity}_{s.id}") for s in ds]
             n = len(occ)
             if n == 0:
                 return occ, 0, 0
@@ -252,7 +302,7 @@ class _Builder:
                 self.penalties["S20"].append((1, ex))
             self._range_penalty("S11", f"g_{g}", loads, p.range_baseline(load_week), len(p.slots))
             for a in al:
-                if p.subjects[a.subject_id].practical:
+                if p.is_practical(a):
                     continue
                 for d in days:
                     cnt = sum(self._xs(a, [s.id for s in p.day_slots(d)]))
@@ -261,18 +311,23 @@ class _Builder:
                     self.penalties["S11"].append((1, ex))
 
         # S13 teacher gaps, S14 teacher daily balance
-        for t, al in bt.items():
+        flex_t = p.flexible_by_teacher()
+        for t in p.all_teachers_in_use():
+            al = bt.get(t, [])
             loads = []
             for d in days:
-                occ, span, load = span_terms(f"t_{t}", al, d)
+                occ, span, load = span_terms(f"t_{t}", al, d, lambda sid, t=t: sum(self._t_occ_terms(t, sid)))
                 loads.append(load)
                 self.penalties["S13"].append((1, span - load))
-            self._range_penalty("S14", f"t_{t}", loads, p.range_baseline(sum(a.periods for a in al)), len(p.slots))
+            # a teacher who may get flexible lessons has no fixed weekly load -> baseline 0 (never below the validator's count)
+            base = 0 if flex_t.get(t) else p.range_baseline(sum(a.periods for a in al))
+            self._range_penalty("S14", f"t_{t}", loads, base, len(p.slots))
+        self._teacher_load_balance()
 
         # S15 long theory runs
         k = cfg.max_consecutive_theory
         for g, al in bg.items():
-            theory = [a for a in al if not p.subjects[a.subject_id].practical]
+            theory = [a for a in al if not p.is_practical(a)]
             for d in days:
                 for w in p.runs(d, k + 1):
                     v = m.NewBoolVar(f"s15_{g}_{w[0].id}")
@@ -281,7 +336,7 @@ class _Builder:
 
         # S16 practical blocks
         for a in p.assignments:
-            if not p.subjects[a.subject_id].practical or a.periods < 2:
+            if not p.is_practical(a) or a.periods < 2:
                 continue
             pairs = []
             for d in days:
@@ -336,6 +391,23 @@ class _Builder:
         for r in p.soft_rules():
             self._soft_rule(r)
 
+    def _teacher_load_balance(self) -> None:
+        """LOAD (soft): spread the weekly load fairly over the teachers the solver can choose from.
+        Penalty = periods above the average load of that pool of teachers, summed over the teachers."""
+        p, m = self.p, self.m
+        if not self.z or self.cfg.weight_teacher_load <= 0:
+            return
+        pool = sorted({t for (_, t) in self.z})
+        flex_total = sum(a.periods for a in p.assignments if a.flexible)
+        fixed_total = sum(a.periods for t in pool for a in p.by_teacher().get(t, []))
+        target = -(-(flex_total + fixed_total) // len(pool))   # ceil
+        for t in pool:
+            ub = sum(a.periods for a in p.by_teacher().get(t, [])) + sum(a.periods for a in p.flexible_by_teacher().get(t, []))
+            ex = m.NewIntVar(0, max(0, ub), f"load_{t}")
+            m.Add(ex >= self._t_week(t) - target)
+            self.penalties["LOAD"].append((1, ex))
+        self.dyn_coefs["LOAD"] = max(1, round(self.cfg.weight_teacher_load * 1000 / max(1, flex_total)))
+
     def _range_penalty(self, term: str, key: str, loads: list, baseline: int, ub: int) -> None:
         if not loads:
             return
@@ -360,6 +432,11 @@ class _Builder:
                 for a in assigns:
                     for v in self._xs(a, r.slots):
                         self.penalties["SC"].append((1, v))
+                if r.target_type == "teacher":   # flexible: only when this teacher is the one chosen
+                    for a in p.flexible_by_teacher().get(r.target_id, []):
+                        for sid in r.slots:
+                            if (a.id, r.target_id, sid) in self.w:
+                                self.penalties["SC"].append((1, self.w[(a.id, r.target_id, sid)]))
         elif r.kind == "preferred" and r.slots:
             total = sum(a.periods for a in assigns)
             want = min(total, len(r.slots))
@@ -462,9 +539,12 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
     if code in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         res.objective = solver.ObjectiveValue()
         res.best_bound = solver.BestObjectiveBound()
+        chosen = {aid: t for (aid, t), v in b.z.items() if solver.Value(v)}
         for (aid, sid, rid), v in b.y.items():
             if solver.Value(v):
-                res.entries.append(Entry(aid, sid, rid))
+                res.entries.append(Entry(aid, sid, rid, chosen.get(aid)))
+        if chosen:
+            res.stats["chosen_teachers"] = chosen
         res.solver_penalties = {k: int(sum(c * solver.Value(e) if not isinstance(e, int) else c * e for c, e in v))
                                 for k, v in b.penalties.items()}
         res.message = "พบคำตอบที่ดีที่สุด (พิสูจน์แล้ว)" if code == cp_model.OPTIMAL else \

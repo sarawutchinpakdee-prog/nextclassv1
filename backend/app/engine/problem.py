@@ -7,9 +7,11 @@ slot sets); the solver and validator each enforce them separately.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
@@ -70,6 +72,30 @@ class Assignment:
     subject_id: str
     group_id: str
     periods: int
+    # Teachers the solver may choose from (teacher_id first). Empty or one teacher = fixed teacher.
+    # With 2+ the solver picks one teacher for the whole assignment together with the time slots.
+    candidates: tuple[str, ...] = ()
+    # "" = the whole subject as before; "theory" / "practice" = one part of a subject split at import
+    # (teaching_assignments.practice_periods). The practice part needs a practical room and gets S16 blocks.
+    kind: str = ""
+
+    @property
+    def flexible(self) -> bool:
+        return len(self.candidates) > 1
+
+    @property
+    def teacher_options(self) -> tuple[str, ...]:
+        return self.candidates if self.flexible else (self.teacher_id,)
+
+
+def parse_teacher_list(value: Any) -> list[str]:
+    """'T02|T03', 'T02;T03', 'T02 T03' or 'T02,T03' -> ['T02', 'T03'] (order kept, duplicates dropped)."""
+    out: list[str] = []
+    for part in re.split(r"[|;,\s]+", str(value or "")):
+        part = part.strip()
+        if part and part not in out:
+            out.append(part)
+    return out
 
 
 @dataclass(frozen=True)
@@ -130,32 +156,86 @@ class Problem:
         return d
 
     def by_teacher(self) -> dict[str, list[Assignment]]:
+        """Fixed-teacher assignments per teacher (flexible ones are in flexible_by_teacher)."""
         d: dict[str, list[Assignment]] = defaultdict(list)
         for a in self.assignments:
-            d[a.teacher_id].append(a)
+            if not a.flexible:
+                d[a.teacher_id].append(a)
         return d
 
+    def flexible_by_teacher(self) -> dict[str, list[Assignment]]:
+        """Teacher -> flexible assignments the teacher is a candidate for."""
+        d: dict[str, list[Assignment]] = defaultdict(list)
+        for a in self.assignments:
+            if a.flexible:
+                for t in a.candidates:
+                    d[t].append(a)
+        return d
+
+    def all_teachers_in_use(self) -> list[str]:
+        seen = dict.fromkeys(a.teacher_id for a in self.assignments if not a.flexible)
+        for a in self.assignments:
+            if a.flexible:
+                seen.update(dict.fromkeys(a.candidates))
+        return list(seen)
+
     # ------------------------------------------------------------- rules
+    def is_practical(self, a: Assignment) -> bool:
+        """Practical lesson (S16 blocks, not counted as theory in S11/S15)."""
+        if a.kind == "practice":
+            return True
+        if a.kind == "theory":
+            return False
+        s = self.subjects.get(a.subject_id)
+        return bool(s and s.practical)
+
+    def required_room_type(self, a: Assignment) -> str:
+        """Room type a lesson needs: the subject's type, 'general' for a theory part,
+        'practical' (any lab/workshop type) for a practice part of a general subject."""
+        subj = self.subjects[a.subject_id]
+        if a.kind == "theory":
+            return "general"
+        if a.kind == "practice":
+            return subj.room_type if subj.room_type in PRACTICAL_ROOM_TYPES else "practical"
+        return subj.room_type
+
+    def has_practical_room(self, a: Assignment) -> bool:
+        grp = self.groups.get(a.group_id)
+        need = grp.students if grp else 0
+        return any(r.type in PRACTICAL_ROOM_TYPES and r.capacity >= need for r in self.rooms.values())
+
+    def room_type_ok(self, a: Assignment, room: Room, allow_general: bool | None = None) -> bool:
+        allow = self.allow_general_in_special_rooms if allow_general is None else allow_general
+        req = self.required_room_type(a)
+        if req == "practical":
+            # no practical room in the data at all -> any room (reported once in data_issues)
+            return room.type in PRACTICAL_ROOM_TYPES or not self.has_practical_room(a)
+        if room.type == req:
+            return True
+        return req == "general" and allow and room.type in FLEX_ROOM_TYPES
+
     def room_allowed(self, a: Assignment, room: Room) -> tuple[bool, str | None]:
         """H10 rule: room type must fit the subject and capacity must fit the group."""
         subj = self.subjects[a.subject_id]
         grp = self.groups[a.group_id]
         if room.capacity < grp.students:
             return False, f"ห้อง {room.id} จุ {room.capacity} คน แต่ {grp.name} มี {grp.students} คน"
-        if room.type == subj.room_type:
+        if self.room_type_ok(a, room):
             return True, None
-        if subj.room_type == "general" and self.allow_general_in_special_rooms and room.type in FLEX_ROOM_TYPES:
-            return True, None
-        return False, f"วิชา {subj.id} ต้องใช้ห้องประเภท {subj.room_type} แต่ห้อง {room.id} เป็น {room.type}"
+        req = self.required_room_type(a)
+        what = "ห้องปฏิบัติ" if req == "practical" else f"ห้องประเภท {req}"
+        part = " (คาบปฏิบัติ)" if a.kind == "practice" else " (คาบทฤษฎี)" if a.kind == "theory" else ""
+        return False, f"วิชา {subj.id}{part} ต้องใช้{what} แต่ห้อง {room.id} เป็น {room.type}"
 
     def eligible_rooms(self, a: Assignment) -> list[Room]:
         return [r for r in self.rooms.values() if self.room_allowed(a, r)[0]]
 
     def room_cost(self, a: Assignment, room: Room) -> int:
         """S18 cost of putting assignment a in room (0 = ideal)."""
-        subj = self.subjects[a.subject_id]
         grp = self.groups[a.group_id]
-        mismatch = 3 if room.type != subj.room_type else 0
+        req = self.required_room_type(a)
+        ok = room.type in PRACTICAL_ROOM_TYPES if req == "practical" else room.type == req
+        mismatch = 0 if ok else 3
         waste = min(3, max(0, room.capacity - grp.students) // 15)
         return mismatch + waste
 
@@ -177,8 +257,8 @@ class Problem:
         return out
 
     def assignments_of_target(self, target_type: str, target_id: str) -> list[Assignment]:
-        if target_type == "teacher":
-            return [a for a in self.assignments if a.teacher_id == target_id]
+        if target_type == "teacher":   # flexible assignments are handled separately (teacher not known yet)
+            return [a for a in self.assignments if a.teacher_id == target_id and not a.flexible]
         if target_type == "class":
             return [a for a in self.assignments if a.group_id == target_id]
         if target_type == "subject":
@@ -203,9 +283,9 @@ class Problem:
         n_days = max(1, len(self.days))
         per_day = max((len(self.day_slots(d)) for d in self.days), default=0)
         lessons = sum(a.periods for a in self.assignments)
-        theory = [a for a in self.assignments if not self.subjects[a.subject_id].practical]
+        theory = [a for a in self.assignments if not self.is_practical(a)]
         practical_blocks = sum(a.periods // 2 for a in self.assignments
-                               if self.subjects[a.subject_id].practical and a.periods >= 2)
+                               if self.is_practical(a) and a.periods >= 2)
         windows = sum(len(self.runs(d, max_consecutive_theory + 1)) for d in self.days) * len(self.groups)
         related = sum(a.periods for v in self.related_groups().values() for a in v)
         soft_c = 0
@@ -251,9 +331,18 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
     groups = {c["class_id"]: Group(c["class_id"], c["name"], int(c["student_count"])) for c in records.get("classes", [])}
     subjects = {s["subject_id"]: Subject(s["subject_id"], s["name"], s["department"], s["room_type"])
                 for s in records.get("subjects", [])}
-    assignments = [Assignment(a["assignment_id"], a["teacher_id"], a["subject_id"], a["class_id"], int(a["periods_per_week"]))
-                   for a in records.get("teaching_assignments", [])]
     issues: list[dict[str, Any]] = []
+    assignments = []
+    all_ids = {x["assignment_id"] for x in records.get("teaching_assignments", [])}
+    for a in records.get("teaching_assignments", []):
+        cands = [a["teacher_id"]] + [t for t in parse_teacher_list(a.get("alt_teacher_ids")) if t != a["teacher_id"]]
+        unknown = [t for t in cands[1:] if t not in teachers]
+        if unknown:
+            issues.append({"rule": a["assignment_id"], "message": f"{a['assignment_id']}: ไม่พบครู {', '.join(unknown)} ในรายชื่อครู จึงไม่ใช้เป็นตัวเลือก"})
+            cands = [t for t in cands if t == a["teacher_id"] or t in teachers]
+        base = Assignment(a["assignment_id"], a["teacher_id"], a["subject_id"], a["class_id"], int(a["periods_per_week"]),
+                          tuple(cands) if len(cands) > 1 else ())
+        assignments.extend(_split_practice(base, a.get("practice_periods"), all_ids))
     slot_ids = {s.id for s in slots}
     rules: list[Rule] = []
     for c in records.get("constraints", []):
@@ -270,11 +359,64 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
                           frozenset(ids & slot_ids), (c.get("priority") or "hard") == "hard", c.get("value"), c.get("note")))
     p = Problem(slots, teachers, rooms, groups, subjects, assignments, rules, allow_general_in_special_rooms)
     p.fingerprint = fingerprint(records)
+    for a in assignments:
+        if a.kind == "practice" and a.subject_id in subjects and a.group_id in groups and not p.has_practical_room(a) \
+                and p.required_room_type(a) == "practical":
+            issues.append({"rule": a.id, "message": f"{a.id}: วิชา {a.subject_id} มีคาบปฏิบัติ {a.periods} คาบ แต่ยังไม่มีห้องปฏิบัติ "
+                                                     "(ห้องประเภท lab/workshop) ที่จุกลุ่มได้ — จัดในห้องทั่วไปไปก่อน "
+                                                     "ตั้งประเภทห้องในข้อมูลห้องเพื่อให้ได้ห้องปฏิบัติ"})
     p.data_issues = issues
     if dynamic:
         from .constraints import attach
         attach(p, dynamic)
+    _lock_restricted_teachers(p)
     return p
+
+
+PRACTICE_SUFFIX = "-P"
+
+
+def _split_practice(a: Assignment, practice: Any, taken: set[str]) -> list[Assignment]:
+    """teaching_assignments.practice_periods -> one theory part (same id) + one practice part (id + '-P').
+    Blank/0 = the whole subject as before. practice >= periods = the whole assignment is practice."""
+    try:
+        n = int(float(practice)) if practice not in (None, "") else 0
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return [a]
+    if n >= a.periods:
+        return [dataclasses.replace(a, kind="practice")]
+    pid = a.id + PRACTICE_SUFFIX
+    while pid in taken:
+        pid += "P"
+    return [dataclasses.replace(a, periods=a.periods - n, kind="theory"),
+            dataclasses.replace(a, id=pid, periods=n, kind="practice")]
+
+
+def _lock_restricted_teachers(p: Problem) -> None:
+    """A flexible assignment goes back to its main teacher when a rule other than 'unavailable' (constraints.csv)
+    or any dynamic constraint names one of its candidate teachers, or when a transform changed its teacher.
+    Those rules are written for a known teacher, so the result stays exactly as before for them."""
+    if not any(a.flexible for a in p.assignments):
+        return
+    named: set[str] = {r.target_id for r in p.rules if r.target_type == "teacher" and r.kind != "unavailable"}
+    for c in p.dynamic or []:
+        params = getattr(c, "params", None)
+        dump = params.model_dump() if hasattr(params, "model_dump") else {}
+        for v in dump.values():
+            if isinstance(v, str):
+                named.add(v)
+            elif isinstance(v, (list, tuple)):
+                named.update(x for x in v if isinstance(x, str))
+    out = []
+    for a in p.assignments:
+        if a.flexible and (a.teacher_id not in a.candidates or named & set(a.candidates)):
+            why = "มีเงื่อนไขที่ระบุครูในรายชื่อตัวเลือก" if a.teacher_id in a.candidates else "มีเงื่อนไขบังคับครูผู้สอน"
+            p.data_issues.append({"rule": a.id, "message": f"{a.id}: {why} — ใช้ครู {a.teacher_id} ตามเดิม ไม่ให้ระบบเลือกครูเอง"})
+            a = dataclasses.replace(a, candidates=())
+        out.append(a)
+    p.assignments = out
 
 
 def fingerprint(records: dict[str, list[dict[str, Any]]]) -> str:

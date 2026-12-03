@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -59,6 +59,12 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     username: str = Field("", max_length=64)
     password: str = Field("", max_length=256)
+    # Which tab the login page used. Optional (scripts may omit it). "admin" covers staff accounts (admin + viewer).
+    login_as: Literal["admin", "teacher", "student"] | None = None
+
+
+LOGIN_AS_ROLES = {"admin": ("admin", "viewer"), "teacher": ("teacher",), "student": ("student",)}
+LOGIN_AS_TH = {"admin": "ผู้ดูแลระบบ", "teacher": "ครู", "student": "นักเรียน", "viewer": "ผู้ดูแลระบบ"}
 
 
 @router.post("/auth/login")
@@ -77,10 +83,69 @@ def login(request: Request, req: LoginRequest | None = Body(None), db: Session =
                   details={"username": uname, "reason": e.code, "ip": ip})
         headers = {"Retry-After": str(e.retry_after)} if e.retry_after else None
         return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": e.message}}, headers=headers)
+    if req.login_as and acc.role not in LOGIN_AS_ROLES[req.login_as]:
+        # Right password, wrong tab: no token is issued; say which tab this account belongs to.
+        msg = (f"บัญชีนี้ไม่ใช่บัญชี{LOGIN_AS_TH[req.login_as]} "
+               f"กรุณาเลือก \"{LOGIN_AS_TH.get(acc.role, acc.role)}\" ด้านบนแล้วเข้าสู่ระบบอีกครั้ง")
+        return JSONResponse(status_code=403, content={"detail": {"code": "wrong_role", "message": msg,
+                                                                 "role": "admin" if acc.role == "viewer" else acc.role}})
     token, exp = issue_token(acc)
     user = User(acc.display_name, acc.role, "account", acc.id, acc.username, acc.teacher_id, acc.class_id,
                 bool(acc.must_change_password))
     audit(db, user, "auth.login", entity_type="user_account", entity_id=acc.id, details={"ip": ip})
+    return {"access_token": token, "token_type": "bearer", "expires_at": exp, "me": me_dict(user, db)}
+
+
+# ------------------------------------------------------------------------------------------- first Admin (web setup)
+class SetupRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    username: str = Field(..., max_length=64)
+    display_name: str = Field("", max_length=200)
+    password: str = Field(..., max_length=256)
+
+
+def _setup_allowed() -> bool:
+    """Web setup is for a fresh local install only. Production creates its first Admin with `python -m app.create_admin`
+    (an open setup page on a public server could be taken by whoever finds it first)."""
+    from ..config import get_settings
+    return not get_settings().is_production
+
+
+@router.get("/auth/setup")
+def setup_status(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Open: tells the login screen whether the first Admin still has to be created."""
+    needs = not has_accounts(db)
+    return {"needs_setup": needs, "allowed": needs and _setup_allowed()}
+
+
+@router.post("/auth/setup", status_code=201)
+def setup_first_admin(request: Request, req: SetupRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Create the very first Admin account from the web page and sign it in. Works only while no account exists."""
+    if not _setup_allowed():
+        raise _err(403, "setup_disabled", "บนเซิร์ฟเวอร์จริงให้สร้าง Admin คนแรกด้วยคำสั่ง python -m app.create_admin")
+    if has_accounts(db):
+        raise _err(409, "already_setup", "ระบบมีบัญชีผู้ใช้แล้ว กรุณาเข้าสู่ระบบ")
+    uname = normalize_username(req.username)
+    if not USERNAME_RE.match(uname):
+        raise _err(422, "bad_username", "ชื่อผู้ใช้ต้องยาว 3–64 ตัว ใช้ได้เฉพาะ a-z 0-9 . _ - @ และขึ้นต้นด้วยตัวอักษรหรือตัวเลข")
+    try:
+        check_password_policy(req.password, uname)
+    except PasswordError as e:
+        raise _err(422, "weak_password", str(e))
+    name = "".join(ch for ch in req.display_name if ch.isprintable()).strip()[:200] or uname
+    acc = models.UserAccount(username=uname, display_name=name, password_hash=hash_password(req.password), role="admin",
+                             active=True, must_change_password=False, token_version=0, failed_logins=0,
+                             created_by="web-setup")
+    db.add(acc)
+    db.flush()
+    if (db.scalar(select(func.count(models.UserAccount.id))) or 0) > 1:  # someone else finished setup at the same moment
+        db.rollback()
+        raise _err(409, "already_setup", "ระบบมีบัญชีผู้ใช้แล้ว กรุณาเข้าสู่ระบบ")
+    user = User(name, "admin", "account", acc.id, uname)
+    audit(db, user, "user.setup_first_admin", entity_type="user_account", entity_id=acc.id,
+          details={"username": uname, "ip": _client_ip(request)}, commit=False)
+    db.commit()
+    token, exp = issue_token(acc)
     return {"access_token": token, "token_type": "bearer", "expires_at": exp, "me": me_dict(user, db)}
 
 

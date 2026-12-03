@@ -56,7 +56,8 @@ def detect_conflicts(p: "Problem") -> list[dict[str, Any]]:
             room_block[r.target_id] |= set(r.slots)
     allowed: dict[str, set[str]] = {}
     for a in p.assignments:
-        base = all_slots - set(p.blocked("teacher", a.teacher_id)) - set(p.blocked("class", a.group_id)) \
+        t_blocked = set.intersection(*(set(p.blocked("teacher", t)) for t in a.teacher_options))
+        base = all_slots - t_blocked - set(p.blocked("class", a.group_id)) \
             - set(p.blocked("subject", a.subject_id)) - forb[a.id]
         rooms = p.eligible_rooms(a)
         usable = {sid for sid in base if any(sid not in room_block[r.id] for r in rooms)}
@@ -69,6 +70,8 @@ def detect_conflicts(p: "Problem") -> list[dict[str, Any]]:
     for label, key in (("กลุ่ม", "group_id"), ("ครู", "teacher_id")):
         groups: dict[str, list] = defaultdict(list)
         for a in p.assignments:
+            if key == "teacher_id" and a.flexible:
+                continue
             groups[getattr(a, key)].append(a)
         for ent, al in groups.items():
             need = sum(a.periods for a in al)

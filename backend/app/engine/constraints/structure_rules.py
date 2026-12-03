@@ -11,8 +11,7 @@ from .time_rules import _exists
 
 
 def _practical(p, a) -> bool:
-    s = p.subjects.get(a.subject_id)
-    return bool(s and s.practical)
+    return p.is_practical(a)
 
 
 def _scope(p, subject_ids, practical_only, group_id):
