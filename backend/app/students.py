@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .csv_specs import DAYS
+from .exports import safe_cell
 from .proposals import current_run
 from .timetable import enrich, load_lookups
 
@@ -221,7 +222,8 @@ def timetable_csv(data: dict[str, Any]) -> bytes:
                 "teacher", "room", "source"])
     s = data["student"]
     for e in data["entries"]:
-        w.writerow([s["student_id"], s["name"], e["day"], e["period"], e["start_time"], e["end_time"], e["subject_id"],
-                    e["subject_name"], e["class_name"], e["teacher_name"], e["room_name"],
-                    "ลงทะเบียนเพิ่ม" if e["source"] == "enrolled" else "กลุ่มเรียนของตนเอง"])
+        w.writerow([safe_cell(v) for v in (
+            s["student_id"], s["name"], e["day"], e["period"], e["start_time"], e["end_time"], e["subject_id"],
+            e["subject_name"], e["class_name"], e["teacher_name"], e["room_name"],
+            "ลงทะเบียนเพิ่ม" if e["source"] == "enrolled" else "กลุ่มเรียนของตนเอง")])
     return ("﻿" + buf.getvalue()).encode("utf-8")

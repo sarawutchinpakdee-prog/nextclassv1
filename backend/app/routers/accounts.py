@@ -65,7 +65,7 @@ class LoginRequest(BaseModel):
 
 
 LOGIN_AS_ROLES = {"admin": ("admin", "viewer"), "teacher": ("teacher",), "student": ("student",)}
-LOGIN_AS_TH = {"admin": "ผู้ดูแลระบบ", "teacher": "ครู", "student": "นักเรียน", "viewer": "ผู้ดูแลระบบ"}
+BAD_LOGIN_TAB = "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง หรือเลือกประเภทบัญชีด้านบน (ผู้ดูแลระบบ / ครู / นักเรียน) ไม่ตรงกับบัญชีนี้"
 
 
 @router.post("/auth/login")
@@ -76,20 +76,18 @@ def login(request: Request, req: LoginRequest | None = Body(None), db: Session =
                             headers={"WWW-Authenticate": "Bearer"})
     ip = _client_ip(request)
     try:
-        acc = authenticate(db, req.username, req.password, ip)
+        acc = authenticate(db, req.username, req.password, ip, LOGIN_AS_ROLES[req.login_as] if req.login_as else None)
     except LoginError as e:
         uname = normalize_username(req.username)[:64]
         if e.code != "too_many_attempts":  # blocked attempts are not logged (bounded audit log)
             audit(db, User(uname or "?", "-", "account"), "auth.login", entity_type="user_account", outcome="failed",
-                  details={"username": uname, "reason": e.code, "ip": ip})
+                  details={"username": uname, "reason": e.reason, "ip": ip, "login_as": req.login_as})
+        message = e.message
+        if e.code == "bad_credentials" and req.login_as:
+            # same text for unknown user, wrong password and right password on the wrong tab
+            message = BAD_LOGIN_TAB
         headers = {"Retry-After": str(e.retry_after)} if e.retry_after else None
-        return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": e.message}}, headers=headers)
-    if req.login_as and acc.role not in LOGIN_AS_ROLES[req.login_as]:
-        # Right password, wrong tab: no token is issued; say which tab this account belongs to.
-        msg = (f"บัญชีนี้ไม่ใช่บัญชี{LOGIN_AS_TH[req.login_as]} "
-               f"กรุณาเลือก \"{LOGIN_AS_TH.get(acc.role, acc.role)}\" ด้านบนแล้วเข้าสู่ระบบอีกครั้ง")
-        return JSONResponse(status_code=403, content={"detail": {"code": "wrong_role", "message": msg,
-                                                                 "role": "admin" if acc.role == "viewer" else acc.role}})
+        return JSONResponse(status_code=e.status, content={"detail": {"code": e.code, "message": message}}, headers=headers)
     token, exp = issue_token(acc)
     user = User(acc.display_name, acc.role, "account", acc.id, acc.username, acc.teacher_id, acc.class_id,
                 bool(acc.must_change_password))
@@ -156,7 +154,7 @@ EMAIL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
 def _registration_open(db: Session) -> bool:
     from ..config import get_settings
-    return get_settings().allow_registration and has_accounts(db)
+    return get_settings().registration_enabled and has_accounts(db)
 
 
 @router.get("/auth/register")

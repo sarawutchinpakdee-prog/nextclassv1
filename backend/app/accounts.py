@@ -217,9 +217,10 @@ register_limiter = _RegisterLimiter()
 
 
 class LoginError(Exception):
-    def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
+    def __init__(self, status: int, code: str, message: str, retry_after: int | None = None, reason: str | None = None):
         super().__init__(message)
         self.status, self.code, self.message, self.retry_after = status, code, message, retry_after
+        self.reason = reason or code  # for the audit log only; never sent to the client
 
 
 BAD_LOGIN = "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
@@ -229,8 +230,24 @@ def normalize_username(u: str | None) -> str:
     return (u or "").strip().lower()
 
 
-def authenticate(db: Session, username: str, password: str, ip: str) -> models.UserAccount:
-    """Check a username + password. Raises LoginError (always the same message for unknown user / wrong password)."""
+def _failed(db: Session, acc: models.UserAccount, ip: str, reason: str) -> LoginError:
+    """Count one failed login (IP window + the account's lock counter) and return the generic error."""
+    s = get_settings()
+    ip_limiter.fail(ip)
+    acc.failed_logins = (acc.failed_logins or 0) + 1
+    if acc.failed_logins >= max(1, s.login_max_failures):
+        acc.locked_until = now() + timedelta(minutes=s.login_lock_minutes)
+        acc.failed_logins = 0
+    db.commit()
+    return LoginError(401, "bad_credentials", BAD_LOGIN, reason=reason)
+
+
+def authenticate(db: Session, username: str, password: str, ip: str,
+                 roles: tuple[str, ...] | None = None) -> models.UserAccount:
+    """Check a username + password. Raises LoginError (always the same message for unknown user / wrong password).
+
+    `roles`: the account types the login page's tab accepts. A right password on the wrong tab is answered and counted
+    exactly like a wrong password, so the login page never confirms that a password is correct."""
     s = get_settings()
     if ip_limiter.blocked(ip):
         raise LoginError(429, "too_many_attempts", "พยายามเข้าสู่ระบบผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่",
@@ -249,13 +266,9 @@ def authenticate(db: Session, username: str, password: str, ip: str) -> models.U
         raise LoginError(423, "account_locked", f"บัญชีถูกล็อกชั่วคราวเพราะใส่รหัสผ่านผิดหลายครั้ง ลองใหม่ในอีก {mins} นาที "
                                                 "หรือให้ผู้ดูแลระบบปลดล็อก", retry_after=mins * 60)
     if not verify_password(password or "", acc.password_hash):
-        ip_limiter.fail(ip)
-        acc.failed_logins = (acc.failed_logins or 0) + 1
-        if acc.failed_logins >= max(1, s.login_max_failures):
-            acc.locked_until = now() + timedelta(minutes=s.login_lock_minutes)
-            acc.failed_logins = 0
-        db.commit()
-        raise LoginError(401, "bad_credentials", BAD_LOGIN)
+        raise _failed(db, acc, ip, "bad_credentials")
+    if roles is not None and acc.role not in roles:
+        raise _failed(db, acc, ip, "wrong_role")
     if not acc.active:
         if acc.approval == "pending":
             raise LoginError(403, "account_pending", "บัญชีนี้กำลังรอผู้ดูแลระบบอนุมัติ เข้าสู่ระบบได้หลังได้รับการอนุมัติ")

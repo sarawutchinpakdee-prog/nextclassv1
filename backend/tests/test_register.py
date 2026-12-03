@@ -114,3 +114,14 @@ def test_registration_can_be_turned_off_and_is_rate_limited(client, anon, monkey
     monkeypatch.setattr(get_settings(), "register_ip_max_per_hour", 2)
     codes = [anon.post("/api/auth/register", json=body(email=f"s{i}@school.ac.th")).status_code for i in range(3)]
     assert codes == [201, 201, 429]
+
+
+def test_registration_is_off_by_default_in_production(client, anon, monkeypatch):
+    make_admin(client, anon)
+    monkeypatch.setattr(get_settings(), "allow_registration", None)
+    assert get_settings().registration_enabled is True            # local development: on
+    monkeypatch.setattr(type(get_settings()), "is_production", property(lambda self: True))
+    assert get_settings().registration_enabled is False           # production: off unless ALLOW_REGISTRATION=true
+    assert anon.get("/api/auth/register").json()["enabled"] is False
+    monkeypatch.setattr(get_settings(), "allow_registration", True)
+    assert get_settings().registration_enabled is True

@@ -428,16 +428,31 @@ def test_web_setup_disabled_in_production(client, anon, monkeypatch):
 
 def test_login_tab_must_match_account_role(client, anon):
     make_admin(client, anon)
-    for tab, ok in (("admin", True), ("teacher", False), ("student", False), (None, True)):
+    for tab in ("admin", None):
         body = {"username": "boss", "password": STRONG} | ({"login_as": tab} if tab else {})
-        res = anon.post("/api/auth/login", json=body)
-        if ok:
-            assert res.status_code == 200, res.text
-        else:
-            assert res.status_code == 403 and res.json()["detail"]["code"] == "wrong_role"
-            assert "access_token" not in res.json() and "ผู้ดูแลระบบ" in res.json()["detail"]["message"]
-    bad = anon.post("/api/auth/login", json={"username": "boss", "password": "wrong-pass-1", "login_as": "teacher"})
-    assert bad.status_code == 401 and bad.json()["detail"]["code"] != "wrong_role"  # wrong password never reveals the role
+        assert anon.post("/api/auth/login", json=body).status_code == 200
+    # right password on the wrong tab = exactly the same answer as a wrong password / unknown user (no token)
+    answers = []
+    for user, pw in (("boss", STRONG), ("boss", "wrong-pass-1"), ("nobody", STRONG)):
+        res = anon.post("/api/auth/login", json={"username": user, "password": pw, "login_as": "teacher"})
+        assert "access_token" not in res.json()
+        answers.append((res.status_code, res.json()))
+    assert answers[0] == answers[1] == answers[2]
+    assert answers[0][0] == 401 and answers[0][1]["detail"]["code"] == "bad_credentials"
+
+
+def test_wrong_tab_counts_as_failed_login(client, anon, monkeypatch):
+    make_admin(client, anon)
+    monkeypatch.setattr(get_settings(), "login_max_failures", 3)
+    for _ in range(3):
+        r = anon.post("/api/auth/login", json={"username": "boss", "password": STRONG, "login_as": "student"})
+        assert r.status_code == 401
+    locked = anon.post("/api/auth/login", json={"username": "boss", "password": STRONG, "login_as": "admin"})
+    assert locked.status_code == 423
+    with SessionLocal() as db:
+        reasons = [a.details.get("reason") for a in db.query(models.AuditLog).filter(models.AuditLog.action == "auth.login",
+                                                                                     models.AuditLog.outcome == "failed")]
+    assert "wrong_role" in reasons
 
 
 def test_initial_admin_from_env_only_when_no_accounts(client, anon):

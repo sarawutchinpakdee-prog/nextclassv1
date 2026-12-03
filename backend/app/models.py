@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -194,6 +194,13 @@ class ScheduleProposal(Base):
 class ScheduleVersion(Base):
     """Schedule history: which validated run is the current timetable, with the constraint set it used."""
     __tablename__ = "schedule_versions"
+    # Two changes saved at the same moment must not both become "current" (or share a version number): the database
+    # refuses the second one and the API answers 409 concurrent_change. Existing databases get these in migrate().
+    __table_args__ = (
+        Index("ux_schedule_versions_version_no", "version_no", unique=True),
+        Index("ux_schedule_versions_current", "is_current", unique=True,
+              sqlite_where=text("is_current"), postgresql_where=text("is_current")),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     version_no: Mapped[int] = mapped_column(Integer)
     run_id: Mapped[int] = mapped_column(Integer)

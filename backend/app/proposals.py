@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import models
@@ -93,17 +94,32 @@ def run_entries(run: models.ScheduleRun | None) -> list[dict[str, Any]]:
                   key=lambda e: (e["class_id"], e["slot_id"], e["assignment_id"]))
 
 
+_KEEP_PARENT = object()
+
+CONCURRENT_CHANGE = "มีการบันทึกตารางเวอร์ชันใหม่พร้อมกันจากที่อื่น กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง"
+
+
 def _make_current(db: Session, run: models.ScheduleRun, user: User, source: str, proposal_id: int | None,
-                  snapshot: list[dict[str, Any]], note: str | None = None) -> models.ScheduleVersion:
+                  snapshot: list[dict[str, Any]], note: str | None = None,
+                  parent_version_id: Any = _KEEP_PARENT) -> models.ScheduleVersion:
+    """Make `run` the current timetable as a new version. The new version's parent (what Undo goes back to) is the
+    version that was current, unless the caller gives another one (Undo itself does, so Undo keeps walking back)."""
     prev = current_version(db)
     nxt = (db.scalar(select(models.ScheduleVersion.version_no).order_by(models.ScheduleVersion.version_no.desc())) or 0) + 1
-    if prev is not None:
-        prev.is_current = False
+    parent = (prev.id if prev else None) if parent_version_id is _KEEP_PARENT else parent_version_id
     v = models.ScheduleVersion(version_no=nxt, run_id=run.id, created_by=user.name, source=source, proposal_id=proposal_id,
-                               is_current=True, parent_version_id=prev.id if prev else None, constraint_snapshot=snapshot,
+                               is_current=True, parent_version_id=parent, constraint_snapshot=snapshot,
                                total_score=run.total_score, note=note)
-    db.add(v)
-    db.flush()
+    try:
+        if prev is not None:
+            prev.is_current = False
+            db.flush()          # the old current version is switched off before the new one is written
+        db.add(v)
+        db.flush()
+    except IntegrityError:
+        # another request saved a version at the same moment (unique version number / one current version)
+        db.rollback()
+        raise ProposalError(409, CONCURRENT_CHANGE, "concurrent_change") from None
     # date-specific substitutions follow the new weekly timetable (lessons that moved into / out of a leave)
     from .substitutions import resync_after_timetable_change
     entries = [{f: getattr(e, f) for f in ENTRY_FIELDS}
@@ -157,13 +173,18 @@ def undo(db: Session, user: User) -> models.ScheduleVersion:
     if cur is None or cur.parent_version_id is None:
         raise ProposalError(409, "ไม่มีเวอร์ชันก่อนหน้าให้ย้อนกลับ", "nothing_to_undo")
     target = db.get(models.ScheduleVersion, cur.parent_version_id)
-    run = db.get(models.ScheduleRun, target.run_id)
+    run = db.get(models.ScheduleRun, target.run_id) if target is not None else None
+    if run is None:
+        raise ProposalError(409, "ไม่พบเวอร์ชันก่อนหน้าให้ย้อนกลับ", "nothing_to_undo")
     fresh = _revalidate(db, run)
     if not fresh["passed"]:
         raise ProposalError(409, "เวอร์ชันก่อนหน้าไม่ผ่าน Independent Validation กับข้อมูลปัจจุบัน จึงย้อนกลับไม่ได้", "not_validated")
     _sync_constraints(db, target.constraint_snapshot or [], user, None)
+    # The new version takes the target's place in the chain (its parent = the target's parent), so pressing Undo
+    # again goes one step further back instead of jumping forward to the version that was just undone.
     v = _make_current(db, run, user, "undo", None, target.constraint_snapshot or [],
-                      note=f"ย้อนจากเวอร์ชัน {cur.version_no} กลับไปเป็นเนื้อหาเวอร์ชัน {target.version_no}")
+                      note=f"ย้อนจากเวอร์ชัน {cur.version_no} กลับไปเป็นเนื้อหาเวอร์ชัน {target.version_no}",
+                      parent_version_id=target.parent_version_id)
     audit(db, user, "schedule.undo", entity_type="schedule_version", entity_id=v.id, version_id=v.id,
           details={"from_version": cur.version_no, "restored_version": target.version_no}, commit=False)
     db.commit()

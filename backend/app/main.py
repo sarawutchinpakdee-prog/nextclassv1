@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .database import init_db
+from .proposals import ProposalError
 from .routers import accounts, change_requests, dashboard, datasets, imports, manual, phase3, phase4, planning, schedules, students, substitutions, system
 
 settings = get_settings()
@@ -59,6 +60,12 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith("/api/public/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
+
+
+@app.exception_handler(ProposalError)
+async def proposal_error(request: Request, exc: ProposalError):
+    """A ProposalError that a route did not turn into an HTTP error itself (e.g. two versions saved at the same moment)."""
+    return JSONResponse(status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}})
 
 
 @app.exception_handler(Exception)

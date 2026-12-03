@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     login_lock_minutes: int = 15                    # ... for this long
     login_ip_max_failures: int = 30                 # wrong logins from one IP address per lock window
     # Self-registration on the login page: students can sign in at once, teachers wait for an Admin to approve.
-    allow_registration: bool = True
+    # Empty = on for local development, OFF in production (anyone who can reach a public server could sign up).
+    # Set ALLOW_REGISTRATION=true on the server to turn it on there.
+    allow_registration: bool | None = None
     register_ip_max_per_hour: int = 100             # new registrations from one IP address per hour (a whole school NAT)
     # First Admin on a host without a shell (Render free, Railway): created at startup ONLY while the database has
     # no accounts yet, and must change the password at the first login. Remove both values after the first login.
@@ -73,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() in ("production", "prod")
+
+    @property
+    def registration_enabled(self) -> bool:
+        return (not self.is_production) if self.allow_registration is None else self.allow_registration
 
     @property
     def docs_enabled(self) -> bool:

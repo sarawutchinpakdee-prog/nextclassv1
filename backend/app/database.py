@@ -3,6 +3,7 @@
 The schema uses only portable SQLAlchemy types, so switching DATABASE_URL to
 PostgreSQL (postgresql+psycopg://...) works without code changes.
 """
+import logging
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, event
@@ -74,6 +75,8 @@ def init_db() -> None:
 _ADDED_COLUMNS = {"schedule_runs": {"purpose": "VARCHAR(20)", "constraint_set": "JSON"},
                   "teaching_assignments": {"alt_teacher_ids": "VARCHAR(300)", "practice_periods": "INTEGER"},
                   "user_accounts": {"phone": "VARCHAR(32)", "email": "VARCHAR(254)", "approval": "VARCHAR(20)"}}
+_ADDED_INDEXES = {"ux_schedule_versions_version_no": ("schedule_versions", "(version_no)"),
+                  "ux_schedule_versions_current": ("schedule_versions", "(is_current) WHERE is_current")}
 
 
 def migrate(eng: Engine | None = None) -> None:
@@ -89,6 +92,16 @@ def migrate(eng: Engine | None = None) -> None:
             for name, ddl in cols.items():
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+    # Indexes added after a table already existed (create_all() only makes them for new tables). Each runs in its own
+    # transaction: an old database that already holds duplicates keeps working, it only logs a warning.
+    for name, ddl in _ADDED_INDEXES.items():
+        if not insp.has_table(ddl[0]):
+            continue
+        try:
+            with eng.begin() as conn:
+                conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {ddl[0]} {ddl[1]}"))
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger("next_class.database").warning("could not create index %s: %s", name, exc)
 
 
 def get_db() -> Generator[Session, None, None]:
