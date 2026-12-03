@@ -178,7 +178,6 @@ html[lang="en"] .nav-en-hint { display: none; }
 .dark .glass-strong { border-color: rgb(var(--c-sage-200) / 0.8); }
 .dark [class*="bg-ink-900/"] { background-color: rgb(0 0 0 / 0.55); }
 .dark input, .dark select, .dark textarea { color-scheme: dark; }
-.dark img[src="/logo.svg"] { background: #fff; }
 
 /* Subject colours in the timetable (palette keys from lib/subjectColors.ts). Text keeps the ink-* colours,
    which already swap in dark mode; only the tint, border and accent change per subject. */

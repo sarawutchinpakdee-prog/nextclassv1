@@ -1,7 +1,6 @@
 import { motion } from "framer-motion";
 import { BookOpen, Eye, EyeOff, GraduationCap, KeyRound, LogIn, ShieldCheck, UserCog, UserPlus } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Logo } from "../components/Layout";
 import { api, ApiError, clearToken, setToken, type LoginAs } from "../lib/api";
 import type { Me } from "../lib/types";
 
@@ -24,7 +23,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-strong w-full max-w-md p-6 sm:p-8">
-        <Logo />
+        <img src="/logo.png" alt="Next Class — Smart Scheduling. Better Learning." width={556} height={560}
+          className="mx-auto mb-2 w-44 rounded-3xl bg-white sm:w-52" />
         {children}
       </motion.div>
     </div>

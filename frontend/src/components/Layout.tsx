@@ -42,7 +42,7 @@ function ApiStatus() {
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex shrink-0 items-center gap-3">
-      <img src="/logo.svg" alt="" className="h-10 w-10 rounded-2xl shadow-glass" />
+      <img src="/logo-mark.png" alt="" className="h-10 w-10 rounded-2xl bg-white shadow-glass" />
       <div className={cn("leading-tight", compact && "hidden sm:block")}>
         <div className="text-[17px] font-extrabold tracking-tight text-ink-900">Next Class</div>
         <div className="text-[11px] font-medium text-ink-400">Smart Academic Timetable</div>
@@ -70,7 +70,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <aside className={cn("fixed inset-y-0 left-0 z-30 hidden p-4 transition-[width] duration-300 md:block print:hidden", isCollapsed ? "w-24" : "w-72")}>
         <div className="glass flex h-full flex-col p-3">
           <div className={cn("flex items-center", isCollapsed ? "justify-center" : "justify-between px-2 pt-2")}>
-            {isCollapsed ? <img src="/logo.svg" alt="Next Class" className="h-10 w-10 rounded-2xl shadow-glass" /> : <Logo />}
+            {isCollapsed ? <img src="/logo-mark.png" alt="Next Class" className="h-10 w-10 rounded-2xl bg-white shadow-glass" /> : <Logo />}
           </div>
           <nav className="mt-6 flex flex-1 flex-col gap-1 overflow-y-auto scrollbar-thin" aria-label="เมนูหลัก">
             {nav.map(({ to, label, en, icon: Icon }) => (
