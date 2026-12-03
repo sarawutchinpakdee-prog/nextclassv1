@@ -68,10 +68,10 @@ export default function TeacherAvailability({ teacherId, isAdmin, kind = "teache
   return (
     <Card className="mt-4" delay={0.05}>
       <CardHeader icon={CalendarX2} title={data ? `${room ? "เปิด/ปิดห้อง" : "เวลาที่ไม่ว่าง"} — ${data.teacher.name} (${data.teacher.id})` : room ? "เปิด/ปิดห้อง" : "เวลาที่ไม่ว่างของครู"}
-        subtitle={isAdmin ? (room ? "คลิกหรือลากผ่านช่องคาบที่ปิดห้อง (คลิกชื่อวันเพื่อปิดทั้งวัน หรือกด \"ปิดทั้งสัปดาห์\") แล้วกดบันทึก" : "คลิกหรือลากผ่านช่องคาบที่ครูไม่ว่าง (คลิกชื่อวันเพื่อเลือกทั้งวัน) แล้วกดบันทึก") : "ดูได้อย่างเดียว — เฉพาะผู้ดูแลระบบที่แก้ไขได้"}
+        subtitle={isAdmin ? (room ? "คลิกหรือลากผ่านช่องคาบที่ปิดห้อง (คลิกชื่อวันเพื่อปิดทั้งวัน หรือกด \"ปิดห้องตลอดเทอม\" — ตารางสอนใช้ซ้ำทุกสัปดาห์ จึงปิดทุกคาบ = ปิดตลอดเทอม) แล้วกดบันทึก" : "คลิกหรือลากผ่านช่องคาบที่ครูไม่ว่าง (คลิกชื่อวันเพื่อเลือกทั้งวัน) แล้วกดบันทึก") : "ดูได้อย่างเดียว — เฉพาะผู้ดูแลระบบที่แก้ไขได้"}
         action={isAdmin && data ? (
           <div className="flex gap-2">
-            {room && <button className="btn-ghost" disabled={busy} onClick={toggleAll}>{allClosed ? "เปิดทั้งสัปดาห์" : "ปิดทั้งสัปดาห์"}</button>}
+            {room && <button className="btn-ghost" disabled={busy} onClick={toggleAll}>{allClosed ? "เปิดห้องใช้งานตามปกติ" : "ปิดห้องตลอดเทอม"}</button>}
             <button className="btn-ghost" disabled={!dirty || busy} onClick={() => setSel(new Set(saved))}><RotateCcw size={15} /> ยกเลิก</button>
             <button className="btn-primary" disabled={!dirty || busy} onClick={save}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} บันทึก
@@ -82,6 +82,25 @@ export default function TeacherAvailability({ teacherId, isAdmin, kind = "teache
         <div className="py-8 text-center text-sm text-ink-400">ยังไม่มีคาบเรียนในข้อมูลคาบเวลา (timeslots)</div>
       ) : (
         <>
+          {room && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-ink-600">ปิดทั้งวัน:</span>
+              {data.days.map((d) => {
+                const ks = data.periods.map((p) => key(d, p)).filter((k) => teaching.has(k));
+                const closed = ks.length > 0 && ks.every((k) => sel.has(k));
+                return (
+                  <button key={d} type="button" disabled={!isAdmin} aria-pressed={closed} onClick={() => toggleDay(d)}
+                    className={cn("rounded-full border px-3 py-1.5 font-semibold transition",
+                      closed ? "border-rose-300 bg-rose-100 text-rose-700" : "border-sage-200 bg-white/70 text-ink-600 hover:bg-sage-50")}>
+                    {DAY_TH[d] ?? d}{closed ? " · ปิด" : ""}
+                  </button>
+                );
+              })}
+              <span className="text-ink-500">
+                ปิดแล้ว {data.days.filter((d) => { const ks = data.periods.map((p) => key(d, p)).filter((k) => teaching.has(k)); return ks.length > 0 && ks.every((k) => sel.has(k)); }).length}/{data.days.length} วัน
+              </span>
+            </div>
+          )}
           <div className="scrollbar-thin overflow-x-auto select-none">
             <table className="text-center text-xs">
               <thead>
@@ -130,6 +149,7 @@ export default function TeacherAvailability({ teacherId, isAdmin, kind = "teache
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-rose-200 align-middle" />{room ? "ปิดห้อง" : "ไม่ว่าง"} ({sel.size} คาบ)</span>
             {soft.size > 0 && <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" />ไม่สะดวกแบบ soft (แก้ใน constraints.csv)</span>}
+            {room && allClosed && <span className="font-semibold text-rose-600">ห้องนี้ปิดตลอดเทอม (ทุกคาบ)</span>}
             {dirty && <span className="font-semibold text-amber-600">ยังไม่ได้บันทึก</span>}
           </div>
         </>
