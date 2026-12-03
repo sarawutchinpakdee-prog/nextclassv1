@@ -17,8 +17,8 @@ export default {
         sans: ['"Plus Jakarta Sans"', '"IBM Plex Sans Thai"', "system-ui", "sans-serif"],
       },
       boxShadow: {
-        glass: "0 1px 2px rgba(29,36,32,0.04), 0 8px 24px -12px rgba(29,36,32,0.10)",
-        lift: "0 2px 4px rgba(29,36,32,0.05), 0 16px 40px -16px rgba(29,36,32,0.18)",
+        glass: "0 1px 2px rgba(47,79,79,0.04), 0 8px 24px -12px rgba(47,79,79,0.10)",
+        lift: "0 2px 4px rgba(47,79,79,0.05), 0 16px 40px -16px rgba(47,79,79,0.18)",
       },
       borderRadius: { "4xl": "2rem" },
     },

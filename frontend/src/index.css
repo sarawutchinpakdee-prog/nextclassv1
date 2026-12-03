@@ -2,29 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Colour tokens (RGB channels). Light values = the original palette; .dark swaps them so every
+/* Colour tokens (RGB channels). Light values = minimal clean theme (#F8F8FF / #2F4F4F / #4169E1); .dark swaps them so every
    bg-/text-/border- class adapts without per-class dark: variants. */
 :root {
-  --c-sage-50: 244 247 244;
-  --c-sage-100: 230 237 230;
-  --c-sage-200: 205 219 205;
-  --c-sage-300: 169 194 170;
-  --c-sage-400: 128 163 130;
-  --c-sage-500: 95 135 99;
-  --c-sage-600: 74 109 78;
-  --c-sage-700: 60 87 64;
-  --c-sage-800: 50 71 53;
-  --c-sage-900: 42 59 45;
-  --c-ink-50: 243 244 243;
-  --c-ink-100: 230 233 231;
-  --c-ink-200: 208 213 210;
-  --c-ink-300: 182 189 184;
-  --c-ink-400: 141 150 143;
-  --c-ink-500: 107 117 111;
-  --c-ink-600: 83 93 87;
-  --c-ink-700: 61 71 65;
-  --c-ink-800: 44 52 47;
-  --c-ink-900: 29 36 32;
+  --c-sage-50: 240 244 253;
+  --c-sage-100: 225 233 251;
+  --c-sage-200: 196 211 246;
+  --c-sage-300: 156 180 240;
+  --c-sage-400: 111 145 233;
+  --c-sage-500: 82 121 228;
+  --c-sage-600: 65 105 225;
+  --c-sage-700: 52 84 190;
+  --c-sage-800: 42 68 153;
+  --c-sage-900: 33 54 122;
+  --c-ink-50: 245 246 248;
+  --c-ink-100: 235 237 240;
+  --c-ink-200: 218 222 226;
+  --c-ink-300: 200 205 210;
+  --c-ink-400: 140 144 148;
+  --c-ink-500: 105 105 105;
+  --c-ink-600: 84 88 90;
+  --c-ink-700: 70 84 84;
+  --c-ink-800: 58 81 81;
+  --c-ink-900: 47 79 79;
   --c-rose-50: 255 241 242;
   --c-rose-100: 255 228 230;
   --c-rose-200: 254 205 211;
@@ -66,7 +66,7 @@
   --c-violet-800: 91 33 182;
   --c-violet-900: 76 29 149;
   --c-white: 255 255 255;
-  --c-paper: 250 250 247;
+  --c-paper: 248 248 255;
 }
 :root.dark {
   color-scheme: dark;
@@ -110,52 +110,41 @@
   --c-violet-700: 196 181 253;
   --c-violet-800: 221 214 254;
   --c-violet-900: 237 233 254;
-  --c-sage-50: 24 32 27;
-  --c-sage-100: 34 48 37;
-  --c-sage-200: 46 64 50;
-  --c-sage-300: 62 86 67;
-  --c-sage-400: 95 135 99;
-  --c-sage-500: 128 163 130;
-  --c-sage-600: 134 173 137;
-  --c-sage-700: 163 196 165;
-  --c-sage-800: 195 217 196;
-  --c-sage-900: 223 234 223;
-  --c-ink-50: 35 43 38;
-  --c-ink-100: 43 52 46;
-  --c-ink-200: 58 68 62;
-  --c-ink-300: 92 102 95;
-  --c-ink-400: 127 138 131;
-  --c-ink-500: 160 170 163;
-  --c-ink-600: 183 192 186;
-  --c-ink-700: 203 210 205;
-  --c-ink-800: 221 226 222;
-  --c-ink-900: 238 241 238;
-  --c-white: 27 35 30;
-  --c-paper: 17 23 19;
+  --c-sage-50: 22 28 48;
+  --c-sage-100: 28 38 70;
+  --c-sage-200: 36 50 96;
+  --c-sage-300: 52 74 140;
+  --c-sage-400: 82 115 210;
+  --c-sage-500: 110 140 235;
+  --c-sage-600: 125 155 240;
+  --c-sage-700: 160 182 245;
+  --c-sage-800: 195 208 250;
+  --c-sage-900: 225 232 253;
+  --c-ink-50: 30 34 38;
+  --c-ink-100: 38 43 48;
+  --c-ink-200: 52 58 64;
+  --c-ink-300: 85 92 99;
+  --c-ink-400: 125 132 139;
+  --c-ink-500: 158 165 171;
+  --c-ink-600: 182 188 193;
+  --c-ink-700: 203 208 212;
+  --c-ink-800: 222 225 228;
+  --c-ink-900: 238 240 242;
+  --c-white: 26 30 35;
+  --c-paper: 17 20 24;
 }
 
 @layer base {
   html { -webkit-font-smoothing: antialiased; }
-  body {
-    @apply bg-paper text-ink-900 font-sans min-h-screen;
-    background-image:
-      radial-gradient(60rem 40rem at 110% -10%, rgba(169, 194, 170, 0.35), transparent 60%),
-      radial-gradient(50rem 30rem at -10% 110%, rgba(205, 219, 205, 0.45), transparent 60%);
-    background-attachment: fixed;
-  }
-  .dark body {
-    background-image:
-      radial-gradient(60rem 40rem at 110% -10%, rgba(74, 109, 78, 0.22), transparent 60%),
-      radial-gradient(50rem 30rem at -10% 110%, rgba(60, 87, 64, 0.25), transparent 60%);
-  }
+  body { @apply bg-paper text-ink-900 font-sans min-h-screen; }
   ::selection { @apply bg-sage-200; }
 }
 
 @layer components {
   .glass {
-    @apply bg-white/70 backdrop-blur-xl border border-white/80 shadow-glass rounded-3xl min-w-0;
+    @apply bg-white border border-ink-100 shadow-glass rounded-3xl min-w-0;
   }
-  .glass-strong { @apply bg-white/85 backdrop-blur-xl border border-white shadow-lift rounded-3xl; }
+  .glass-strong { @apply bg-white border border-ink-100 shadow-lift rounded-3xl; }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition
       disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-400;
@@ -174,8 +163,8 @@
 html[lang="en"] .nav-en-hint { display: none; }
 
 /* Dark mode touch-ups: glass borders, modal scrims, native form controls */
-.dark .glass { border-color: rgb(var(--c-sage-200) / 0.6); }
-.dark .glass-strong { border-color: rgb(var(--c-sage-200) / 0.8); }
+.dark .glass { border-color: rgb(var(--c-ink-200) / 0.8); }
+.dark .glass-strong { border-color: rgb(var(--c-ink-200)); }
 .dark [class*="bg-ink-900/"] { background-color: rgb(0 0 0 / 0.55); }
 .dark input, .dark select, .dark textarea { color-scheme: dark; }
 
@@ -216,7 +205,7 @@ html[lang="en"] .nav-en-hint { display: none; }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
   body { background: #fff !important; }
-  .glass, .glass-strong { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; border-color: #e6ede6 !important; }
+  .glass, .glass-strong { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; border-color: #e3e6ea !important; }
   table { font-size: 10px; }
   /* timetable sheet: the sheet carries its own header, so the page title and buttons are not printed */
   body:has([data-sheet]) [data-page-header] { display: none !important; }

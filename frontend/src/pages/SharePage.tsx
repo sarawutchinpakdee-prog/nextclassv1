@@ -18,7 +18,7 @@ export function QrImage({ text, size = 220, className }: { text: string; size?: 
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    QRCode.toDataURL(text, { width: size * 2, margin: 1, errorCorrectionLevel: "M", color: { dark: "#1d2420", light: "#ffffff" } })
+    QRCode.toDataURL(text, { width: size * 2, margin: 1, errorCorrectionLevel: "M", color: { dark: "#2f4f4f", light: "#ffffff" } })
       .then((u) => alive && setSrc(u)).catch(() => alive && setSrc(null));
     return () => { alive = false; };
   }, [text, size]);

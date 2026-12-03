@@ -53,7 +53,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export function ScoreRing({ value, size = 132, stroke = 12, label }: { value: number; size?: number; stroke?: number; label?: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const color = value >= 90 ? "#4a6d4e" : value >= 70 ? "#b98a2e" : "#c2414b";
+  const color = value >= 90 ? "#4169e1" : value >= 70 ? "#b98a2e" : "#c2414b";
   return (
     <div className="relative" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">

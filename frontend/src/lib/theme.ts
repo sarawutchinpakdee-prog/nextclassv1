@@ -14,7 +14,7 @@ export function subscribeTheme(fn: () => void) { listeners.add(fn); return () =>
 function apply(t: Theme) {
   const root = document.documentElement;
   root.classList.toggle("dark", t === "dark");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#111713" : "#fafaf7");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#111418" : "#f8f8ff");
   listeners.forEach((f) => f());
 }
 

@@ -2,8 +2,8 @@ import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { cn } from "../lib/meta";
 
-// Lightweight SVG/CSS charts (no chart library). Colours follow the sage design system.
-export const PALETTE = ["#4a6d4e", "#80a382", "#b98a2e", "#5b8fb0", "#a77fb5", "#c2414b", "#cddbcd"];
+// Lightweight SVG/CSS charts (no chart library). Colours follow the theme: royal blue accent, logo teal, then contrasts.
+export const PALETTE = ["#4169e1", "#1f9e9e", "#b98a2e", "#ff5722", "#a77fb5", "#c2414b", "#c4d3f6"];
 
 export function HBars({ rows, max, unit = "", tone, limit, empty = "ไม่มีข้อมูล" }: {
   rows: { label: ReactNode; value: number; hint?: ReactNode; marker?: number }[]; max?: number; unit?: string;
@@ -109,7 +109,7 @@ export function Heatmap({ rows, cols, value, max, rowLabel, colLabel, title }: {
                 const a = v == null ? 0 : max ? v / max : 0;
                 return (
                   <td key={c} title={title?.(r, c, v)} className="h-9 rounded-lg text-center font-semibold tabular-nums"
-                    style={{ background: v == null ? "rgb(var(--c-ink-50))" : `rgba(74,109,78,${0.08 + a * 0.82})`, color: a > 0.55 ? "#fff" : "rgb(var(--c-ink-700))" }}>
+                    style={{ background: v == null ? "rgb(var(--c-ink-50))" : `rgba(65,105,225,${0.08 + a * 0.82})`, color: a > 0.55 ? "#fff" : "rgb(var(--c-ink-700))" }}>
                     {v == null ? "–" : v}
                   </td>
                 );
