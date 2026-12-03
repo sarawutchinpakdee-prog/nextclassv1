@@ -4,6 +4,7 @@ import { ApiErrorState, PageSkeleton } from "./components/states";
 import { useMe } from "./lib/me";
 import PrefToggles from "./components/PrefToggles";
 import AnalyticsPage from "./pages/AnalyticsPage";
+import ChangelogPage from "./pages/ChangelogPage";
 import CopilotPage from "./pages/CopilotPage";
 import DashboardPage from "./pages/DashboardPage";
 import DataPage from "./pages/DataPage";
@@ -35,6 +36,7 @@ function AuthGate() {
       <PersonalLayout me={me}>
         <Routes>
           <Route path="/account" element={<AccountPage me={me} />} />
+          <Route path="/changelog" element={<ChangelogPage staff={false} />} />
           <Route path="*" element={<MyTimetablePage me={me} />} />
         </Routes>
       </PersonalLayout>
@@ -54,6 +56,7 @@ function AuthGate() {
         <Route path="/validator" element={<ValidatorPage />} />
         <Route path="/copilot" element={<CopilotPage />} />
         <Route path="/users" element={<UsersPage />} />
+        <Route path="/changelog" element={<ChangelogPage staff />} />
         <Route path="/account" element={me.mode === "account" ? <AccountPage me={me} /> : <DashboardPage />} />
         <Route path="*" element={<DashboardPage />} />
       </Routes>

@@ -1,0 +1,122 @@
+/** Update log ("Log อัปเดต"): the single source for the in-app page and for CHANGELOG.md
+ *  (regenerate the Markdown with `npm run changelog` after editing this file).
+ *
+ *  Newest release first. Text may use **bold** and `code`. Items with `admin: true` are shown to Admin / Viewer only
+ *  (server settings, how to open the hidden Admin tab, ...); teachers and students never see them. */
+
+import { useSyncExternalStore } from "react";
+
+export type ChangeKind ="new" | "improved" | "fixed" | "security" | "server";
+
+export interface ChangeItem { th: string; en: string; admin?: boolean }
+export interface Release {
+  version: string;
+  date: string;                 // ISO date (YYYY-MM-DD)
+  title: { th: string; en: string };
+  changes: Partial<Record<ChangeKind, ChangeItem[]>>;
+}
+
+export const KIND_LABEL: Record<ChangeKind, { th: string; en: string }> = {
+  new: { th: "เพิ่มใหม่", en: "New" },
+  improved: { th: "ปรับปรุง", en: "Improved" },
+  fixed: { th: "แก้ไข", en: "Fixed" },
+  security: { th: "ความปลอดภัยและสิทธิ์", en: "Security & permissions" },
+  server: { th: "สำหรับผู้ดูแลเซิร์ฟเวอร์", en: "For server admins" },
+};
+export const KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed", "security", "server"];
+
+export const RELEASES: Release[] = [
+  {
+    version: "1.1.0",
+    date: "2026-12-01",
+    title: { th: "ลงทะเบียนเอง · Export ตารางของตนเอง · ปรับขนาดตาราง", en: "Self-registration · own-timetable export · resizable timetable" },
+    changes: {
+      new: [
+        { th: "**ลงทะเบียนเองจากหน้าเข้าสู่ระบบ** — กรอกชื่อ นามสกุล เบอร์โทร อีเมล รหัสผ่าน และยืนยันรหัสผ่าน (อีเมลใช้เป็นชื่อผู้ใช้ตอนเข้าสู่ระบบ)",
+          en: "**Register from the login page** — first name, last name, phone, email, password and confirmation (the email is your username)" },
+        { th: "นักเรียนเลือกกลุ่มเรียนของตนเอง แล้วเข้าสู่ระบบได้ทันที · ครูต้องรอผู้ดูแลระบบอนุมัติก่อน",
+          en: "Students pick their class group and can sign in right away · teachers wait for an administrator to approve them" },
+        { th: "กล่อง **\"ครูรออนุมัติ\"** ที่หน้า ผู้ใช้งาน — เลือกว่าเป็นครูคนไหนในข้อมูล แล้วกด อนุมัติ หรือ ไม่อนุมัติ",
+          en: "**\"Teachers awaiting approval\"** on the Users page — link the account to a teacher in the data, then approve or reject", admin: true },
+        { th: "**ปรับขนาดตารางเรียนได้** — ลากขอบหัวคอลัมน์เพื่อปรับความกว้างของคาบ หรือลากขอบล่างของชื่อวันเพื่อปรับความสูง ระบบจำขนาดไว้ กด \"คืนขนาดตาราง\" เพื่อกลับเป็นขนาดเดิม",
+          en: "**Resizable timetable** — drag a column header edge to widen a period, or the bottom of a day name to change the row height; remembered, with \"Reset table size\"" },
+        { th: "หน้า **Log อัปเดต** นี้ — ดูว่าแต่ละเวอร์ชันมีอะไรใหม่ และมีจุดแจ้งเตือนเมื่อมีเวอร์ชันใหม่",
+          en: "This **update log** page — see what changed in each version, with a dot when there is a new one" },
+      ],
+      improved: [
+        { th: "ซ่อนแท็บ \"ผู้ดูแลระบบ\" ในหน้าเข้าสู่ระบบ — **คลิกโลโก้ 3 ครั้งติดกัน** แท็บจึงจะปรากฏ (ยังต้องใช้รหัสผ่าน Admin ตามปกติ)",
+          en: "The \"Administrator\" tab on the login page is hidden — **click the logo 3 times** to show it (the Admin password is still required)", admin: true },
+        { th: "ช่องในหน้าเข้าสู่ระบบเปลี่ยนเป็น \"ชื่อผู้ใช้ / อีเมล\" และข้อความในหน้าตั้งรหัสผ่านใหม่อ่านเข้าใจง่ายขึ้น",
+          en: "The login field now says \"Username / email\", and the set-new-password page is clearer" },
+        { th: "PDF ตารางสอนของครู ท้ายกระดาษเขียนว่า \"ตารางสอน\"", en: "Teacher timetable PDFs say \"teaching timetable\" in the footer" },
+      ],
+      fixed: [
+        { th: "**Export ของครู** — เลือก \"ตารางสอนของฉัน\" ได้ตารางสอนของตนเองจริง (เดิมได้ตารางของห้อง) และมี \"ตารางของห้องที่สอน\" แยกไว้",
+          en: "**Teacher export** — \"My teaching timetable\" is now really your own timetable (it used to be a class timetable), plus \"Timetables of the classes I teach\"" },
+        { th: "**Export ของนักเรียน** — ได้เฉพาะตารางเรียนของกลุ่มตนเอง", en: "**Student export** — only your own class timetable" },
+        { th: "ชื่อไฟล์ Export บอกว่าเป็นตารางของใคร เช่น `next-class-teacher-T008-...pdf`", en: "Export file names say whose timetable it is, e.g. `next-class-teacher-T008-...pdf`" },
+        { th: "เมนูผู้ใช้ / ออกจากระบบ ไม่ถูกแถบเครื่องมือของตารางทับอีก", en: "The user / logout menu is no longer covered by the timetable toolbar" },
+        { th: "คำสั่ง `python -m app.create_admin` แสดงภาษาไทยใน terminal ของ Windows ได้",
+          en: "`python -m app.create_admin` prints Thai correctly in a Windows terminal", admin: true },
+      ],
+      security: [
+        { th: "**ครูดูตารางของครูคนอื่นไม่ได้** — เห็นตารางสอนของตนเอง และตารางของห้องที่สอนหรือเป็นครูประจำชั้นเท่านั้น (ตรวจที่เซิร์ฟเวอร์ ไม่ใช่แค่ซ่อนปุ่ม) รวมถึงน้องไทม์ AI",
+          en: "**Teachers cannot see other teachers' timetables** — only their own and the classes they teach or homeroom (checked on the server, including น้องไทม์ AI)" },
+        { th: "นักเรียน Export ตารางรายครูหรือรายห้องไม่ได้", en: "Students cannot export per-teacher or per-room timetables" },
+        { th: "การลงทะเบียนเองเปิดเฉพาะเมื่อมีผู้ดูแลระบบแล้ว และจำกัด 100 บัญชีต่อชั่วโมงต่อเครือข่าย",
+          en: "Self-registration only opens once an Admin exists and is limited to 100 accounts per hour per network", admin: true },
+      ],
+      server: [
+        { th: "ฐานข้อมูล: เพิ่มคอลัมน์ `phone`, `email`, `approval` ใน `user_accounts` — ระบบเพิ่มให้เองตอนเริ่มทำงาน",
+          en: "Database: new `phone`, `email`, `approval` columns in `user_accounts` — added automatically at start-up", admin: true },
+        { th: "ค่าตั้งค่าใหม่: `ALLOW_REGISTRATION=true` (ตั้ง `false` เพื่อปิดการลงทะเบียนเอง) และ `REGISTER_IP_MAX_PER_HOUR=100`",
+          en: "New settings: `ALLOW_REGISTRATION=true` (`false` turns self-registration off) and `REGISTER_IP_MAX_PER_HOUR=100`", admin: true },
+        { th: "API ใหม่: `GET/POST /api/auth/register`, `POST /api/users/{id}/approve`, `POST /api/users/{id}/reject`",
+          en: "New API: `GET/POST /api/auth/register`, `POST /api/users/{id}/approve`, `POST /api/users/{id}/reject`", admin: true },
+        { th: "API ที่เปลี่ยน: บัญชีครูขอตารางของครูคนอื่นได้ `403 own_teacher_only` · Export ที่ไม่อนุญาตได้ `403 own_timetable_only`",
+          en: "Changed API: a teacher asking for another teacher gets `403 own_teacher_only` · a disallowed export gets `403 own_timetable_only`", admin: true },
+      ],
+    },
+  },
+  {
+    version: "1.0.0",
+    date: "2026-11-30",
+    title: { th: "เวอร์ชันแรกที่ใช้งานจริง (Phase 5)", en: "First production release (Phase 5)" },
+    changes: {
+      new: [
+        { th: "นำเข้าข้อมูล CSV พร้อมตรวจและแก้ข้อผิดพลาดอัตโนมัติ · จัดตารางอัตโนมัติ (OR-Tools) · แก้ตารางด้วยมือพร้อมตรวจการชน",
+          en: "CSV import with automatic checks and fixes · automatic scheduling (OR-Tools) · manual editing with clash checks" },
+        { th: "ครูขอเปลี่ยนคาบและจัดครูสอนแทน · Export CSV / Excel / PDF · QR Code สำหรับดูตาราง",
+          en: "Teacher change requests and substitute teaching · CSV / Excel / PDF export · QR codes to view timetables" },
+        { th: "น้องไทม์ AI · บัญชีผู้ใช้ 4 บทบาท (Admin / Viewer / ครู / นักเรียน)",
+          en: "น้องไทม์ AI assistant · user accounts with 4 roles (Admin / Viewer / teacher / student)" },
+      ],
+    },
+  },
+];
+
+export const CURRENT_VERSION = RELEASES[0].version;
+
+/** Items this viewer may see (Admin / Viewer: everything; teacher / student: no admin-only items). */
+export function visibleChanges(r: Release, staff: boolean): [ChangeKind, ChangeItem[]][] {
+  return KIND_ORDER.map((k) => [k, (r.changes[k] ?? []).filter((i) => staff || !i.admin)] as [ChangeKind, ChangeItem[]])
+    .filter(([, items]) => items.length > 0);
+}
+
+// ---- "new version" dot: the last version this browser opened the update log for
+const SEEN_KEY = "nextclass.changelogSeen";
+const seenListeners = new Set<() => void>();
+export function lastSeenVersion(): string | null {
+  try { return localStorage.getItem(SEEN_KEY); } catch { return null; }
+}
+export function markChangelogSeen(): void {
+  try { localStorage.setItem(SEEN_KEY, CURRENT_VERSION); } catch { /* ignore */ }
+  seenListeners.forEach((fn) => fn());
+}
+export function subscribeChangelogSeen(fn: () => void): () => void {
+  seenListeners.add(fn);
+  return () => { seenListeners.delete(fn); };
+}
+export const hasUnseenUpdate = () => lastSeenVersion() !== CURRENT_VERSION;
+/** True until this browser has opened the update log of the current version. */
+export const useUnseenUpdate = () => useSyncExternalStore(subscribeChangelogSeen, hasUnseenUpdate);

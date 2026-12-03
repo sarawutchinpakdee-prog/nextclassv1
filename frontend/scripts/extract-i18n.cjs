@@ -28,7 +28,8 @@ function walk(d) {
   for (const f of fs.readdirSync(d)) {
     const p = path.join(d, f);
     if (fs.statSync(p).isDirectory()) walk(p);
-    else if (/\.tsx?$/.test(f) && !/i18n-en\.ts$/.test(f)) scan(p);
+    // changelog.ts carries its own English text for every entry
+    else if (/\.tsx?$/.test(f) && !/i18n-en\.ts$/.test(f) && !/changelog\.ts$/.test(f)) scan(p);
   }
 }
 walk("src");
