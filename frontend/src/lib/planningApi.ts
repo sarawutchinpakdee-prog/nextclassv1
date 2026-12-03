@@ -1,6 +1,8 @@
 // Planning helpers (teacher availability grid, activity templates). Kept in its own file so it does not touch api.ts.
 import { API_ROOT, ApiError, getAuth } from "./api";
 
+const HOSTED = !API_ROOT.startsWith("/");
+
 function headers(extra?: Record<string, string>): Record<string, string> {
   const a = getAuth();
   const auth: Record<string, string> = a.token ? { Authorization: `Bearer ${a.token}` } : { "X-Role": a.role, "X-User": a.user || a.role };
@@ -15,7 +17,9 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, "เชื่อมต่อ Backend ไม่ได้ (ตรวจสอบว่าเปิด FastAPI ที่พอร์ต 8000)");
+    // Hosted API (Render free) sleeps after 15 idle minutes and needs about a minute to wake up.
+    throw new ApiError(0, HOSTED ? "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (เซิร์ฟเวอร์อาจกำลังเปิดเครื่อง รอประมาณ 1 นาทีแล้วลองใหม่)"
+      : "เชื่อมต่อ Backend ไม่ได้ (ตรวจสอบว่าเปิด FastAPI ที่พอร์ต 8000)");
   }
   if (!res.ok) {
     let detail = res.statusText;
