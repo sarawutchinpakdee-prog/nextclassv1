@@ -516,8 +516,11 @@ def _params(cfg: SolverConfig, time_limit: float, workers: int | None = None) ->
     return s
 
 
-def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = None) -> SolveResult:
-    """hint (Phase 3): entries of an existing schedule used as a warm start. It only guides the
+def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = None,
+          on_solver: Any = None) -> SolveResult:
+    """on_solver: optional callback that receives the CpSolver right before Solve(), so a caller on another
+    thread can stop the search early with solver.StopSearch() (used by the "cancel" button).
+    hint (Phase 3): entries of an existing schedule used as a warm start. It only guides the
     search (CP-SAT repairs it); every constraint is still enforced."""
     t0 = time.perf_counter()
     if not p.assignments:
@@ -545,6 +548,8 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
     solver = _params(cfg, cfg.time_limit_seconds)
     # Phase 5: repair_hint=True crashed the whole process in OR-Tools 9.12 with >=6 workers
     # ("Check failed: heuristics.fixed_search != nullptr"). The hint alone still warm-starts the search.
+    if on_solver is not None:
+        on_solver(solver)
     code = solver.Solve(b.m)
     status = STATUS_NAMES.get(code, "UNKNOWN")
     res = SolveResult(status=status, wall_time=round(time.perf_counter() - t0, 3), stats=stats)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
@@ -22,6 +23,33 @@ from .validator import validate as validate_dataset
 
 log = logging.getLogger("next_class.scheduling")
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="solver")
+
+# Cancel support: run id -> the live CP-SAT solver (while it searches) and the ids the user asked to stop.
+_live_solvers: dict[int, Any] = {}
+_cancelled: set[int] = set()
+_lock = threading.Lock()
+CANCEL_MESSAGE = "ยกเลิกโดยผู้ใช้ — ไม่มีการบันทึกตาราง (กดสร้างตารางใหม่เพื่อลองอีกครั้ง)"
+
+
+def cancel(db: Session, run: models.ScheduleRun) -> bool:
+    """Stop a queued or running solve. Returns False when the run has already finished."""
+    if run.state not in ("queued", "running"):
+        return False
+    with _lock:
+        _cancelled.add(run.id)
+        solver = _live_solvers.get(run.id)
+    if solver is not None:
+        solver.StopSearch()          # the solve() call returns almost at once; _execute records the cancel
+    if run.state == "queued":        # never started: close it here, _execute will skip it
+        run.state, run.schedule_status, run.message = "cancelled", "cancelled", CANCEL_MESSAGE
+        run.finished_at = datetime.now(timezone.utc)
+    db.commit()
+    return True
+
+
+def _is_cancelled(run_id: int) -> bool:
+    with _lock:
+        return run_id in _cancelled
 
 
 def load_records(db: Session) -> dict[str, list[dict[str, Any]]]:
@@ -124,7 +152,8 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
     run = None
     try:
         run = db.get(models.ScheduleRun, run_id)
-        if run is None:
+        if run is None or run.state == "cancelled" or _is_cancelled(run_id):
+            run = None  # cancelled while queued: nothing to do (cancel() already closed it)
             return
         run.state, run.started_at = "running", datetime.now(timezone.utc)
         db.commit()
@@ -135,7 +164,21 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
         if p.dynamic:
             from .engine.constraints import detect_conflicts
             findings = findings + detect_conflicts(p)
-        result = solve(p, cfg, hint=hint)
+        def _register(solver: Any) -> None:
+            with _lock:
+                _live_solvers[run_id] = solver
+            if _is_cancelled(run_id):
+                solver.StopSearch()
+
+        try:
+            result = solve(p, cfg, hint=hint, on_solver=_register)
+        finally:
+            with _lock:
+                _live_solvers.pop(run_id, None)
+        if _is_cancelled(run_id):
+            run.state, run.schedule_status, run.solver_status = "cancelled", "cancelled", result.status
+            run.runtime_seconds, run.message = result.wall_time, CANCEL_MESSAGE
+            return
         entries = entry_dicts(p, result.entries)
         run.solver_status = result.status
         run.runtime_seconds = result.wall_time
@@ -171,6 +214,8 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
             run.message = f"เกิดข้อผิดพลาดภายในระหว่างจัดตาราง ({type(exc).__name__}) — ดูรายละเอียดใน log ของเซิร์ฟเวอร์"
             run.stats = {"error_type": type(exc).__name__}
     finally:
+        with _lock:
+            _cancelled.discard(run_id)
         if run is not None:
             run.finished_at = datetime.now(timezone.utc)
             db.commit()

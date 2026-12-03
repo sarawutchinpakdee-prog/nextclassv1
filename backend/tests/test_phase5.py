@@ -210,7 +210,8 @@ def test_token_mode_protects_every_api_route(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "viewer_token", "V" * 32)
     anon = TestClient(app)
     open_routes = {"/api/health", "/api/public/{token}", "/api/public/{token}/export/{fmt}",
-                   "/api/datasets/{key}/template", "/api/sample/files/{variant}/{key}"}
+                   "/api/datasets/{key}/template", "/api/sample/files/{variant}/{key}",
+                   "/api/sample/workbook/{variant}"}  # bundled sample/template data only, like sample/files
     # login screen: sign in, the first-Admin setup (only while no account exists, never in production), and
     # self-registration (only once an Admin exists; students are linked to one class, teachers wait for approval)
     open_auth = {("POST", "/api/auth/login"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup"),

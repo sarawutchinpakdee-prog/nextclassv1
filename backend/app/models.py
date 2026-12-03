@@ -392,3 +392,23 @@ class AppSetting(Base):
     value: Mapped[str] = mapped_column(Text)
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class Student(Base):
+    """Individual students (optional data). Each belongs to one student group (class_id) and studies its timetable."""
+    __tablename__ = "students"
+    student_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    class_id: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class StudentEnrollment(Base):
+    """An extra subject a student takes with ANOTHER group (เรียนเพิ่ม/เรียนซ้ำ/วิชาเลือก): the lessons of
+    `subject_id` taught to `section_class_id` join the student's own timetable."""
+    __tablename__ = "student_enrollments"
+    __table_args__ = (UniqueConstraint("student_id", "subject_id", "section_class_id", name="uq_student_enrollment"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    student_id: Mapped[str] = mapped_column(String(32), index=True)
+    subject_id: Mapped[str] = mapped_column(String(32))
+    section_class_id: Mapped[str] = mapped_column(String(32))

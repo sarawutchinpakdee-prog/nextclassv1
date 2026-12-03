@@ -124,6 +124,9 @@ def sample_files() -> list[tuple[str, bytes]]:
 
 
 def reset(db: Session) -> None:
+    from . import models  # students depend on the groups being cleared
+    db.execute(delete(models.StudentEnrollment))
+    db.execute(delete(models.Student))
     for key in reversed(IMPORT_ORDER):
         db.execute(delete(MODEL_MAP[key]))
     db.commit()

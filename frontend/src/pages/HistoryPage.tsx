@@ -65,12 +65,18 @@ export default function HistoryPage() {
           await reload();
           setToast(s.schedule_status === "ready"
             ? { kind: "success", message: `สร้างตาราง #${gen.id} สำเร็จ (${s.solver_status}) — กด “ใช้เป็นตารางปัจจุบัน” เพื่อยืนยัน` }
+            : s.state === "cancelled" ? { kind: "success", message: `ยกเลิกการจัดตาราง #${gen.id} แล้ว — กด “สร้างตาราง” เพื่อลองใหม่ได้ทันที` }
             : { kind: "error", message: `ตาราง #${gen.id}: ${s.schedule_status ?? s.state} ${s.message ?? ""}` });
         }
       } catch (e) { fail(e); setGen(null); }
     }, 1200);
     return () => clearTimeout(t);
   }, [gen, reload]);
+
+  async function cancelGen() {
+    if (!gen) return;
+    try { await api.cancelRun(gen.id); } catch (e) { fail(e); }
+  }
 
   async function openDetail(id: number) {
     try { setDetail(await api.historyDetail(id)); } catch (e) { fail(e); }
@@ -147,6 +153,9 @@ export default function HistoryPage() {
               <button className="btn-primary mt-3 w-full" onClick={() => setAskBreaks(true)} disabled={running}>
                 {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({gen!.state})</> : <><Play size={16} /> สร้างตาราง</>}
               </button>
+              {running && (
+                <button className="btn-ghost mt-2 w-full text-rose-700" onClick={cancelGen}><CircleX size={16} /> ยกเลิกการคำนวณ</button>
+              )}
               <p className="mt-2 text-[11px] text-ink-400">ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
               <GenerateDialog open={askBreaks} onClose={() => setAskBreaks(false)} onStart={generate} />
             </Card>

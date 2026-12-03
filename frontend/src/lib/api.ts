@@ -34,6 +34,7 @@ function authHeaders(): Record<string, string> {
   return { "X-Role": a.role, "X-User": a.user || a.role };
 }
 
+export type SampleVariant = "clean" | "with_errors" | "small" | "medium" | "large";
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "";
 export const API_ROOT = `${BASE}/api`;
 
@@ -88,6 +89,7 @@ export const api = {
     ),
   validateFiles: (files: File[]) => request<ValidationReport>("/import/validate", { method: "POST", body: form(files) }),
   /** Repair what is clear in the files and validate again (nothing is saved). */
+  convertFiles: (files: File[]) => request<{ files: { filename: string; content: string }[] }>("/import/convert", { method: "POST", body: form(files) }),
   autofixFiles: (files: File[]) => request<AutofixResult>("/import/autofix", { method: "POST", body: form(files) }),
   /** Apply a person's own fixes (set a cell / delete a row) and validate again (nothing is saved). */
   editFiles: (files: File[], edits: FixEdit[]) => {
@@ -100,10 +102,22 @@ export const api = {
   clear: () => request<{ cleared: boolean }>("/data", { method: "DELETE" }),
   validation: () => request<ValidationReport>("/validation"),
   history: () => request<ImportLog[]>("/import/history"),
-  sampleFile: async (variant: "clean" | "with_errors", key: string, filename: string): Promise<File> => {
+  sampleWorkbookUrl: (variant: "template" | "clean" | "small" | "medium" | "large") => `${API_ROOT}/sample/workbook/${variant}`,
+  sampleFile: async (variant: SampleVariant, key: string, filename: string): Promise<File> => {
     const res = await fetch(`${API_ROOT}/sample/files/${variant}/${key}`);
     if (!res.ok) throw new ApiError(res.status, `โหลด ${filename} ไม่ได้`);
     return new File([await res.blob()], filename, { type: "text/csv" });
+  },
+  // ---- Individual students (optional data)
+  studentsCheck: (files: File[]) => request<StudentCheck>("/students/check", { method: "POST", body: form(files) }),
+  studentsImport: (files: File[]) => request<StudentCheck & { committed: boolean; message: string }>("/students/import", { method: "POST", body: form(files) }),
+  students: (q = "") => request<StudentOverview>(`/students?q=${encodeURIComponent(q)}`),
+  studentTimetable: (id: string) => request<StudentTimetable>(`/students/${encodeURIComponent(id)}/timetable`),
+  studentTimetableCsv: (id: string) => downloadBlob(`${API_ROOT}/students/${encodeURIComponent(id)}/timetable.csv`, true),
+  studentSample: async (size: "small" | "medium" | "large", kind: "students" | "enrollments"): Promise<File> => {
+    const res = await fetch(`${API_ROOT}/students/sample/${size}/${kind}`, { headers: authHeaders() });
+    if (!res.ok) throw new ApiError(res.status, `โหลด ${kind}.csv ไม่ได้`);
+    return new File([await res.blob()], `${kind}.csv`, { type: "text/csv" });
   },
   // ---- Accounts
   login: (username: string, password: string, login_as?: LoginAs) =>
@@ -160,6 +174,7 @@ export const api = {
   /** Periods with their times and break state, asked before generating. */
   breaks: () => request<BreakInfo>("/schedules/breaks"),
   generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string }>("/schedules/generate", json(body)),
+  cancelRun: (id: number) => request<{ schedule_id: number; state: string }>(`/schedules/${id}/cancel`, { method: "POST" }),
   runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null }>(`/schedules/${id}/status`),
   // ---- Manual edit (drag & drop / swap)
   editCheck: (placements: Placement[], base_version_id: number | null) =>
@@ -264,4 +279,17 @@ async function downloadBlob(url: string, withAuth: boolean): Promise<{ filename:
   setTimeout(() => URL.revokeObjectURL(href), 4000);
   const rows = res.headers.get("X-Export-Rows");
   return { filename, rows: rows ? Number(rows) : null };
+}
+
+export interface StudentIssue { severity: "error" | "warning"; file: string; row: number; message: string }
+export interface StudentCheck { ok: boolean; errors: number; warnings: number; students: number; enrollments: number; issues: StudentIssue[] }
+export interface StudentRow { student_id: string; name: string; class_id: string; class_name: string; periods: number; extra_subjects: number; clashes: number }
+export interface StudentOverview { total: number; with_enrollments: number; students_with_clashes: number; run_id: number | null; students: StudentRow[] }
+export interface StudentLesson { slot_id: string; day: string; period: number; start_time: string; end_time: string; subject_id: string; subject_name: string;
+  class_id: string; class_name: string; teacher_name: string; room_name: string; source: "group" | "enrolled" }
+export interface StudentTimetable {
+  student: { student_id: string; name: string; class_id: string; class_name: string };
+  enrollments: { subject_id: string; section_class_id: string }[];
+  run_id: number | null; entries: StudentLesson[];
+  clashes: { slot_id: string; day: string; period: number; lessons: string[] }[];
 }

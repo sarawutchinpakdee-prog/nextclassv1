@@ -18,7 +18,7 @@ from ..engine.config import SOFT_IDS, SOFT_LABELS, SolverConfig
 from ..engine.diagnosis import precheck
 from ..engine.schedule_validator import HARD_LABELS
 from ..proposals import audit
-from ..scheduling import break_periods, build, dataset_gate, make_config, revalidate, set_breaks, submit
+from ..scheduling import break_periods, build, cancel, dataset_gate, make_config, revalidate, set_breaks, submit
 
 router = APIRouter(prefix="/schedules", tags=["scheduling"], dependencies=[Depends(current_user)])
 _admin = [Depends(require_admin)]  # Phase 4: creating/deleting schedules is Admin-only
@@ -149,6 +149,17 @@ def list_runs(limit: int = Query(20, ge=1, le=200), db: Session = Depends(get_db
 @router.get("/{run_id}/status", response_model=RunStatus)
 def get_status(run_id: int, db: Session = Depends(get_db)):
     return _status(_run_or_404(db, run_id))
+
+
+@router.post("/{run_id}/cancel", response_model=RunStatus, dependencies=_admin)
+def cancel_run(run_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Stop a queued/running solve (the "cancel" button). Nothing is saved; the user can start again."""
+    run = _run_or_404(db, run_id)
+    if not cancel(db, run):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"ตาราง #{run_id} คำนวณเสร็จแล้ว ({run.state}) จึงยกเลิกไม่ได้")
+    audit(db, user, "schedule.cancel", entity_type="schedule_run", entity_id=str(run_id))
+    db.refresh(run)
+    return _status(run)
 
 
 @router.get("/{run_id}")

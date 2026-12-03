@@ -1,0 +1,4 @@
+﻿class_id,name,grade_level,student_count,homeroom_teacher_id
+G01,ปวส.1/1-IT,ปวส.1,32,T004
+G02,ปวส.2/1-IT,ปวส.2,35,T004
+G03,ปวส.1/2-IT,ปวส.1,38,T004

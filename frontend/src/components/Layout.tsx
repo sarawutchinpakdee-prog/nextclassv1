@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
+import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
 import { useUnseenUpdate } from "../lib/changelog";
 import UpdateBanner from "./UpdateBanner";
 import { useEffect, useState, type ReactNode } from "react";
@@ -25,6 +25,7 @@ const NAV = [
   { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot },
   { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true },
   { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database },
+  { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap },
   { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck },
   { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true },
   { to: "/changelog", label: "Log อัปเดต", short: "อัปเดต", en: "Updates", icon: Megaphone },

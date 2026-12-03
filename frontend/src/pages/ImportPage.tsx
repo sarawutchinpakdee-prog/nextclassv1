@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import AutofixPanel from "../components/AutofixPanel";
 import ReportView from "../components/ReportView";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner, Toast } from "../components/ui";
-import { api } from "../lib/api";
+import { api, type SampleVariant } from "../lib/api";
 import { DATASET_META, cn } from "../lib/meta";
 import type { AutofixResult, DatasetInfo, FixEdit, ValidationReport } from "../lib/types";
 import { useAsync } from "../lib/useAsync";
@@ -161,17 +161,30 @@ export default function ImportPage() {
     });
   }
 
-  function addFiles(list: FileList | File[]) {
+  async function addFiles(list: FileList | File[]) {
     const all = Array.from(list);
     if (!all.length) {
       setToast({ kind: "error", message: "ไม่ได้รับไฟล์ — ถ้าลากมาจากไฟล์ .zip ให้แตกไฟล์ (Extract) ก่อน หรือกดคลิกเพื่อเลือกไฟล์" });
       return;
     }
-    const incoming = all.filter((f) => f.name.toLowerCase().endsWith(".csv") || f.type.includes("csv"));
-    const skipped = all.filter((f) => !incoming.includes(f)).map((f) => f.name);
+    const isCsv = (f: File) => /\.(csv|txt)$/i.test(f.name) || f.type.includes("csv");
+    const isConvertible = (f: File) => /\.(xlsx|xlsm|json)$/i.test(f.name);
+    let incoming = all.filter(isCsv);
+    const toConvert = all.filter(isConvertible);
+    const skipped = all.filter((f) => !isCsv(f) && !isConvertible(f)).map((f) => f.name);
     if (skipped.length) {
-      setToast({ kind: "error", message: `รับเฉพาะไฟล์ .csv — ข้าม: ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? " …" : ""}`
-        + (skipped.some((n) => /\.xlsx?$/i.test(n)) ? " (ไฟล์ Excel ให้ Save As → CSV UTF-8 ก่อน)" : "") });
+      setToast({ kind: "error", message: `รับไฟล์ .csv, .xlsx และ .json เท่านั้น — ข้าม: ${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? " …" : ""}`
+        + (skipped.some((n) => /\.xls$/i.test(n)) ? " (ไฟล์ .xls รุ่นเก่า ให้ Save As เป็น .xlsx ก่อน)" : "") });
+    }
+    if (toConvert.length) {
+      // Excel / JSON: the server turns each sheet (or list) into a CSV; from here on they are ordinary CSV files
+      try {
+        const r = await api.convertFiles(toConvert);
+        incoming = [...incoming, ...r.files.map((x) => new File([x.content], x.filename, { type: "text/csv" }))];
+        setToast({ kind: "success", message: `แปลง ${toConvert.map((f) => f.name).join(", ")} เป็น ${r.files.length} ชุดข้อมูลแล้ว — กด “ตรวจสอบ” ต่อได้เลย` });
+      } catch (e) {
+        setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+      }
     }
     if (!incoming.length) return;
     setFiles((prev) => {
@@ -184,7 +197,7 @@ export default function ImportPage() {
 
   async function onDrop(dt: DataTransfer) {
     setDrag(false);
-    try { addFiles(await filesFromDrop(dt)); } catch { addFiles(Array.from(dt.files)); }
+    try { await addFiles(await filesFromDrop(dt)); } catch { await addFiles(Array.from(dt.files)); }
   }
   const dropRef = useRef(onDrop);
   dropRef.current = onDrop;
@@ -251,7 +264,7 @@ export default function ImportPage() {
       + (r.report.ok ? " — พร้อมนำเข้า" : "") });
   }
 
-  async function loadDemo(variant: "clean" | "with_errors") {
+  async function loadDemo(variant: SampleVariant) {
     if (!specs.data) return;
     setBusy("demo");
     try {
@@ -271,10 +284,18 @@ export default function ImportPage() {
 
   return (
     <>
-      <PageHeader title="นำเข้าข้อมูล CSV" subtitle="อัปโหลดได้ทีละไฟล์หรือครบ 7 ไฟล์ ระบบตรวจสอบกับข้อมูลเดิมก่อนบันทึก และจะไม่บันทึกเลยหากพบข้อผิดพลาด"
+      <PageHeader title="นำเข้าข้อมูล" subtitle="อัปโหลดได้ทีละไฟล์หรือครบ 7 ไฟล์ ระบบตรวจสอบกับข้อมูลเดิมก่อนบันทึก และจะไม่บันทึกเลยหากพบข้อผิดพลาด"
         actions={<>
           <button className="btn-ghost" onClick={() => loadDemo("clean")} disabled={!!busy}><FileSpreadsheet size={16} /> ไฟล์ตัวอย่าง</button>
           <button className="btn-ghost" onClick={() => loadDemo("with_errors")} disabled={!!busy}><FlaskConical size={16} /> ทดสอบไฟล์ที่มีข้อผิดพลาด</button>
+          <select className="btn-ghost" value="" disabled={!!busy} aria-label="ชุดข้อมูลตัวอย่างตามขนาด"
+            onChange={(e) => { const v = e.target.value as SampleVariant; if (v) void loadDemo(v); }}>
+            <option value="">ชุดข้อมูลตัวอย่างตามขนาด…</option>
+            <option value="small">เล็ก — 3 กลุ่ม · 81 คาบ</option>
+            <option value="medium">กลาง — 10 กลุ่ม · 270 คาบ</option>
+            <option value="large">ใหญ่ — 30 กลุ่ม · 810 คาบ</option>
+          </select>
+          <a className="btn-ghost" href={api.sampleWorkbookUrl("template")} download><FileSpreadsheet size={16} /> แม่แบบ Excel</a>
         </>} />
 
       <div className="grid gap-4 lg:grid-cols-5">
@@ -288,9 +309,9 @@ export default function ImportPage() {
             <motion.div animate={{ y: drag ? -6 : 0 }} className="grid h-14 w-14 place-items-center rounded-2xl bg-sage-100 text-sage-700">
               <UploadCloud size={26} />
             </motion.div>
-            <div className="mt-4 text-sm font-bold text-ink-900">ลากไฟล์ CSV มาวาง หรือคลิกเพื่อเลือก</div>
+            <div className="mt-4 text-sm font-bold text-ink-900">ลากไฟล์ CSV / Excel / JSON มาวาง หรือคลิกเพื่อเลือก</div>
             <div className="mt-1 text-xs text-ink-500">รองรับ UTF-8 และ Windows-874 (ภาษาไทยจาก Excel) · ไม่เกิน 5 MB ต่อไฟล์</div>
-            <input ref={input} type="file" accept=".csv,text/csv" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+            <input ref={input} type="file" accept=".csv,text/csv,.xlsx,.xlsm,.json,application/json" multiple hidden onChange={(e) => { if (e.target.files) void addFiles(Array.from(e.target.files)); e.target.value = ""; }} />
           </div>
 
           <div className="mt-5 flex flex-wrap gap-2">

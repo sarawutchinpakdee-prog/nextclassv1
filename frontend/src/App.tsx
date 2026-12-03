@@ -18,6 +18,7 @@ import SharePage from "./pages/SharePage";
 import TimetablePage from "./pages/TimetablePage";
 import UsersPage from "./pages/UsersPage";
 import ValidatorPage from "./pages/ValidatorPage";
+import StudentsPage from "./pages/StudentsPage";
 
 /** Decides what a visitor sees: login page, forced password change, the teacher/student view, or the staff app.
  *  The backend checks every request on its own; this only chooses the screens. */
@@ -54,6 +55,7 @@ function AuthGate() {
         <Route path="/import" element={<ImportPage />} />
         <Route path="/data" element={<DataPage />} />
         <Route path="/validator" element={<ValidatorPage />} />
+        <Route path="/students" element={<StudentsPage />} />
         <Route path="/copilot" element={<CopilotPage />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/changelog" element={<ChangelogPage staff />} />

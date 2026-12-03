@@ -27,6 +27,24 @@ export const KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed", "security",
 
 export const RELEASES: Release[] = [
   {
+    version: "1.2.0",
+    date: "2026-12-02",
+    title: { th: "นำเข้า Excel/JSON · ยกเลิกการคำนวณ · ชุดข้อมูลเล็ก–กลาง–ใหญ่ · นักเรียนรายบุคคล",
+      en: "Excel/JSON import · cancel a solve · small/medium/large samples · individual students" },
+    changes: {
+      new: [
+        { th: "**นำเข้าไฟล์ Excel (.xlsx) และ JSON** ได้โดยตรง — Excel หนึ่งไฟล์หลายชีตนำเข้าครบทุกชุดข้อมูลในครั้งเดียว และดาวน์โหลด **แม่แบบ Excel** ได้ที่หน้านำเข้าข้อมูล",
+          en: "**Import Excel (.xlsx) and JSON** directly — one workbook with a sheet per dataset imports everything at once; download the **Excel template** on the Import page", admin: true },
+        { th: "ปุ่ม **ยกเลิกการคำนวณ** ระหว่างจัดตาราง — หยุดได้ทันที ไม่บันทึกอะไร แล้วกดสร้างใหม่ได้",
+          en: "**Cancel** button while a timetable is being solved — stops at once, saves nothing, start again any time", admin: true },
+        { th: "**ชุดข้อมูลตัวอย่าง 3 ขนาด** (เล็ก 3 กลุ่ม · กลาง 10 กลุ่ม · ใหญ่ 30 กลุ่ม 810 คาบ) ให้ลองนำเข้าและจัดตารางได้จริง",
+          en: "**Sample datasets in 3 sizes** (small 3 groups · medium 10 · large 30 groups, 810 periods) to import and solve for real", admin: true },
+        { th: "หน้า **นักเรียนรายบุคคล** — นำเข้ารายชื่อนักเรียนและการลงทะเบียนเรียนร่วมกลุ่มอื่น ดูตารางเรียนรายคน ดาวน์โหลด CSV และตรวจว่าใครมีคาบเรียนซ้อนกัน",
+          en: "**Students** page — import students and subjects taken with another group, see each student's timetable, download CSV and find students with overlapping lessons" },
+      ],
+    },
+  },
+  {
     version: "1.1.0",
     date: "2026-12-01",
     title: { th: "ลงทะเบียนเอง · Export ตารางของตนเอง · ปรับขนาดตาราง", en: "Self-registration · own-timetable export · resizable timetable" },

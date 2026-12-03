@@ -36,6 +36,7 @@ const en: Record<string, string> = {
   "จัดการข้อมูล": "Manage data",
   "ข้อมูล": "Data",
   "ตรวจสอบข้อมูล": "Validate data",
+  "นักเรียนรายบุคคล": "Students",
   "ตรวจสอบ": "Validate",
   "ผู้ใช้งาน": "Users",
   "ผู้ใช้": "Users",

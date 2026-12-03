@@ -13,6 +13,7 @@ from ..schemas import ImportLogOut, ImportResult, ValidationReport
 from ..csv_specs import SPECS
 from ..services import CHALLENGE_DIR, SAMPLE_DIR, commit, sample_files_from, load_db_inputs, log_rejected, reset, sample_files, validate_uploads
 from ..validator import validate
+from ..file_convert import EXCEL_EXT, JSON_EXT, ConvertError, to_csv_files
 
 router = APIRouter(tags=["import & validation"])
 _any_role = [Depends(current_user)]
@@ -26,19 +27,35 @@ async def _read(files: list[UploadFile]) -> list[tuple[str, bytes]]:
         raise HTTPException(400, f"อัปโหลดได้ครั้งละไม่เกิน {MAX_FILES} ไฟล์")
     out = []
     for f in files:
-        # Phase 5: only the file's base name is kept (no paths) and only .csv / text files are accepted.
+        # Phase 5: only the file's base name is kept (no paths). CSV/text files are used as they are;
+        # Excel (.xlsx) and JSON files are converted to CSV first (one CSV per sheet / per list).
         name = (f.filename or "unnamed.csv").replace("\\", "/").rsplit("/", 1)[-1][:100]
-        if not name.lower().endswith((".csv", ".txt")):
-            raise HTTPException(415, f"'{name}' ไม่ใช่ไฟล์ CSV (.csv)")
+        low = name.lower()
+        if not low.endswith((".csv", ".txt") + EXCEL_EXT + JSON_EXT):
+            raise HTTPException(415, f"'{name}' ไม่รองรับ — ใช้ไฟล์ CSV, Excel (.xlsx) หรือ JSON")
         data = await f.read(limit + 1)  # never read more than the limit into memory
         if len(data) > limit:
             raise HTTPException(413, f"{name} ใหญ่เกิน {get_settings().max_upload_mb} MB")
+        if low.endswith(EXCEL_EXT + JSON_EXT):
+            try:
+                out.extend(to_csv_files(name, data))
+            except ConvertError as exc:
+                raise HTTPException(415, str(exc)) from None
+            continue
         if b"\x00" in data[:8192]:
             raise HTTPException(415, f"'{name}' ไม่ใช่ไฟล์ข้อความ CSV (พบข้อมูลไบนารี)")
         out.append((name, data))
     if not out:
         raise HTTPException(400, "ไม่มีไฟล์")
     return out
+
+
+@router.post("/import/convert", dependencies=_any_role)
+async def convert_files(files: list[UploadFile] = File(...)) -> dict:
+    """Excel (.xlsx) / JSON -> CSV files (filename + text), so the page can show and check them like any CSV.
+    Nothing is validated or saved here."""
+    out = await _read(files)
+    return {"files": [{"filename": n, "content": d.decode("utf-8", errors="replace")} for n, d in out]}
 
 
 @router.post("/import/validate", response_model=ValidationReport, dependencies=_any_role)
@@ -88,14 +105,62 @@ def load_sample(variant: Literal["default", "challenge"] = "default", db: Sessio
     return _finish(db, report, uploaded, "sample")
 
 
+SampleVariant = Literal["clean", "with_errors", "small", "medium", "large"]
+SIZE_DIRS = {"small", "medium", "large"}
+
+
+def _sample_path(variant: str, filename: str):
+    if variant in SIZE_DIRS:
+        return SAMPLE_DIR / "sizes" / variant / filename
+    return SAMPLE_DIR / ("with_errors" if variant == "with_errors" else "") / filename
+
+
 @router.get("/sample/files/{variant}/{key}")
-def sample_file(variant: Literal["clean", "with_errors"], key: str):
-    """Download a bundled sample CSV (clean, or the deliberately broken demo copy)."""
+def sample_file(variant: SampleVariant, key: str):
+    """Download a bundled sample CSV: clean, the deliberately broken demo copy, or the small/medium/large sets."""
     spec = SPECS.get(key)
     if spec is None:
         raise HTTPException(404, f"Unknown dataset '{key}'")
-    path = SAMPLE_DIR / ("with_errors" if variant == "with_errors" else "") / spec.filename
+    path = _sample_path(variant, spec.filename)
+    if not path.is_file():
+        raise HTTPException(404, f"ไม่มีไฟล์ {spec.filename} ในชุดตัวอย่าง {variant}")
     return FileResponse(path, media_type="text/csv; charset=utf-8", filename=spec.filename)
+
+
+@router.get("/sample/workbook/{variant}")
+def sample_workbook(variant: Literal["template", "clean", "small", "medium", "large"]):
+    """One Excel file with a sheet per dataset. `template` = headers + one example row, ready to fill in."""
+    import csv as _csv
+    import io
+
+    from fastapi.responses import Response
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    from ..csv_specs import IMPORT_ORDER
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    for key in IMPORT_ORDER:
+        spec = SPECS[key]
+        ws = wb.create_sheet(key)
+        if variant == "template":
+            rows = [list(spec.column_names), [c.example or "" for c in spec.columns]]
+        else:
+            text = _sample_path(variant, spec.filename).read_text(encoding="utf-8-sig")
+            rows = list(_csv.reader(io.StringIO(text)))
+        for r in rows:
+            ws.append(r)
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="2F6FDB")
+        for i, col in enumerate(spec.columns, 1):
+            ws.column_dimensions[ws.cell(1, i).column_letter].width = max(12, len(col.name) + 4)
+    buf = io.BytesIO()
+    wb.save(buf)
+    name = "nextclass_template.xlsx" if variant == "template" else f"nextclass_sample_{variant}.xlsx"
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.delete("/data", dependencies=_admin)

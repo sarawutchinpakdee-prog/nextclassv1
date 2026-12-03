@@ -1,0 +1,8 @@
+﻿constraint_id,constraint_type,target_type,target_id,day,period,value,priority,note
+C001,unavailable,teacher,T001,MON,9,,hard,ประชุม/ภารกิจ
+C002,unavailable,teacher,T003,TUE,10,,hard,ประชุม/ภารกิจ
+C003,unavailable,teacher,T005,WED,9,,hard,ประชุม/ภารกิจ
+C004,unavailable,teacher,T007,THU,10,,hard,ประชุม/ภารกิจ
+C005,unavailable,teacher,T009,FRI,9,,hard,ประชุม/ภารกิจ
+C006,max_periods_per_day,teacher,T001,,,6,hard,สอนไม่เกิน 6 คาบต่อวัน
+C007,unavailable,class,G01,WED,10,,soft,กิจกรรมชมรมเย็นวันพุธ
