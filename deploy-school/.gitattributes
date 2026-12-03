@@ -1,0 +1,5 @@
+# ไฟล์ที่รันบน Linux ต้องขึ้นบรรทัดแบบ LF เสมอ แม้แก้/commit จาก Windows
+*.sh         text eol=lf
+*.yml        text eol=lf
+Caddyfile    text eol=lf
+.env.example text eol=lf

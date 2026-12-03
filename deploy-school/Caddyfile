@@ -1,0 +1,27 @@
+# Caddy หน้าบ้าน: รับที่พอร์ต 80 แล้วส่งต่อไปที่แอป, บีบอัดไฟล์ให้โหลดเร็วขึ้น
+# (ถ้าใช้ Cloudflare Tunnel, HTTPS ทำที่ Cloudflare — ตรงนี้ใช้ http ธรรมดาภายในเครื่อง)
+:80 {
+	encode zstd gzip
+
+	# ไฟล์ JS/CSS ที่ build แล้วมีชื่อไม่ซ้ำทุกครั้ง -> ให้เบราว์เซอร์เก็บไว้ได้นาน
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	request_body {
+		max_size 20MB
+	}
+
+	reverse_proxy app:8000 {
+		# งานจัดตารางอาจใช้เวลานาน
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+
+	log {
+		output stdout
+		format console
+		level ERROR
+	}
+}

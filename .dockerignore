@@ -8,3 +8,7 @@ archive
 docs
 backend/backups
 **/.jwt_secret
+**/.env.*
+!**/.env.example
+deploy-school/.env
+deploy-school/backups
