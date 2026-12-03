@@ -100,3 +100,22 @@ def test_students_timetable_and_clashes(client):
     bad = [("files", ("enrollments.csv", "student_id,subject_id,section_class_id\n601001,NOPE,G02\n999,30901-2001,G02\n".encode(), "text/csv"))]
     r = client.post("/api/students/check", files=bad).json()
     assert r["errors"] == 2 and not r["ok"]
+
+
+def test_auto_time_limit_follows_data_size(client):
+    from app.engine.problem import Assignment, Problem  # noqa: F401
+    from app.scheduling import recommended_time
+
+    class P:  # minimal stand-in: only assignments/dynamic are read
+        def __init__(self, periods):
+            self.assignments = [type("A", (), {"periods": 1, "group_id": f"G{i % 3}"})() for i in range(periods)]
+            self.dynamic = []
+    small, large = recommended_time(P(81))["seconds"], recommended_time(P(810))["seconds"]
+    assert 30 <= small < large <= 600
+    _load_small(client)
+    rec = client.get("/api/schedules/recommended-time").json()
+    assert rec["periods"] == 81 and rec["seconds"] >= 30 and "81" in rec["reason"]
+    r = client.post("/api/schedules/generate", json={"auto_time": True}).json()
+    assert r["time_limit_seconds"] == rec["seconds"] and r["time_reason"]
+    client.post(f"/api/schedules/{r['schedule_id']}/cancel")
+    _wait(client, r["schedule_id"], timeout=20)

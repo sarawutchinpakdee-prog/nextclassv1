@@ -18,7 +18,7 @@ from ..engine.config import SOFT_IDS, SOFT_LABELS, SolverConfig
 from ..engine.diagnosis import precheck
 from ..engine.schedule_validator import HARD_LABELS
 from ..proposals import audit
-from ..scheduling import break_periods, build, cancel, dataset_gate, make_config, revalidate, set_breaks, submit
+from ..scheduling import break_periods, build, cancel, recommended_time, dataset_gate, make_config, revalidate, set_breaks, submit
 
 router = APIRouter(prefix="/schedules", tags=["scheduling"], dependencies=[Depends(current_user)])
 _admin = [Depends(require_admin)]  # Phase 4: creating/deleting schedules is Admin-only
@@ -28,6 +28,8 @@ ENTRY_FIELDS = ("assignment_id", "teacher_id", "subject_id", "class_id", "room_i
 
 class GenerateRequest(BaseModel):
     time_limit_seconds: float | None = Field(None, gt=0, le=3600)
+    # true = choose the time limit from the size of the data (see scheduling.recommended_time); overrides the above
+    auto_time: bool = False
     num_workers: int | None = Field(None, ge=1, le=64)
     random_seed: int | None = None
     max_consecutive_theory: int | None = Field(None, ge=1, le=10)
@@ -41,6 +43,8 @@ class GenerateRequest(BaseModel):
 
 
 class GenerateAccepted(BaseModel):
+    time_limit_seconds: float | None = None
+    time_reason: str | None = None
     schedule_id: int
     dataset_id: str
     state: str
@@ -101,6 +105,12 @@ def run_precheck(db: Session = Depends(get_db)) -> dict[str, Any]:
             "findings": precheck(p)}
 
 
+@router.get("/recommended-time")
+def get_recommended_time(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The "auto" solver time for the data now in the system, with a short reason to show the user."""
+    return recommended_time(build(db, SolverConfig()))
+
+
 @router.get("/breaks")
 def get_breaks(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Periods with their times and break state, and the default rest rule — asked before generating."""
@@ -116,6 +126,7 @@ def generate(req: GenerateRequest | None = None, db: Session = Depends(get_db), 
             "errors": [i for i in gate["issues"] if i["severity"] == "error"][:50]})
     body = req.model_dump() if req else {}
     breaks = body.pop("breaks", None)
+    auto_time = body.pop("auto_time", False)
     try:
         cfg = make_config(body or None)
     except Exception as exc:
@@ -133,8 +144,13 @@ def generate(req: GenerateRequest | None = None, db: Session = Depends(get_db), 
     p = build(db, cfg)
     if not p.assignments:
         raise HTTPException(422, "ยังไม่มีข้อมูล teaching_assignments ให้จัดตาราง")
+    reason = None
+    if auto_time:
+        rec = recommended_time(p)
+        cfg = cfg.model_copy(update={"time_limit_seconds": float(rec["seconds"])})
+        reason = rec["reason"]
     run = submit(db, cfg, p.fingerprint)
-    return GenerateAccepted(schedule_id=run.id, dataset_id=run.dataset_id, state=run.state,
+    return GenerateAccepted(time_limit_seconds=cfg.time_limit_seconds, time_reason=reason, schedule_id=run.id, dataset_id=run.dataset_id, state=run.state,
                             status_url=f"/api/schedules/{run.id}/status", result_url=f"/api/schedules/{run.id}")
 
 

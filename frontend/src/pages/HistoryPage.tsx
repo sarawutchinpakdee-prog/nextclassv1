@@ -25,7 +25,8 @@ export default function HistoryPage() {
   const [confirm, setConfirm] = useState<{ kind: "restore" | "undo" | "adopt"; v?: HistVersion; runId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [gen, setGen] = useState<{ id: number; state: string; message?: string | null } | null>(null);
-  const [limit, setLimit] = useState(30);
+  const [limit, setLimit] = useState(0);   // 0 = auto: the server picks the time from the size of the data
+  const rec = useAsync(() => api.recommendedTime().catch(() => null), []);
   const [askBreaks, setAskBreaks] = useState(false);
 
   const fail = (e: unknown) => setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
@@ -52,8 +53,9 @@ export default function HistoryPage() {
 
   /** Called by the break-time dialog, which asks for break times and the rest rule first. */
   async function generate(opts: { max_consecutive_periods: number; breaks: Record<number, boolean> }) {
-    const r = await api.generate({ time_limit_seconds: limit, ...opts });
+    const r = await api.generate(limit ? { time_limit_seconds: limit, ...opts } : { auto_time: true, ...opts });
     setGen({ id: r.schedule_id, state: r.state });
+    if (r.time_reason) setToast({ kind: "success", message: `เริ่มจัดตาราง #${r.schedule_id} — ${r.time_reason}` });
   }
   useEffect(() => {
     if (!gen || !["queued", "running"].includes(gen.state)) return;
@@ -147,9 +149,11 @@ export default function HistoryPage() {
               <CardHeader icon={Wand2} title="สร้างตารางใหม่" subtitle="OR-Tools CP-SAT + Independent Validation" />
               <label className="block text-xs font-semibold text-ink-500">เวลาสูงสุดของ Solver
                 <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm">
-                  {[30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} วินาที</option>)}
+                  <option value={0}>อัตโนมัติตามขนาดข้อมูล (แนะนำ){rec.data ? ` ≈ ${rec.data.seconds} วินาที` : ""}</option>
+                  {[30, 60, 120, 300, 600].map((s) => <option key={s} value={s}>{s} วินาที</option>)}
                 </select>
               </label>
+              {limit === 0 && rec.data && <p className="mt-1 text-[11px] text-ink-500">{rec.data.reason}</p>}
               <button className="btn-primary mt-3 w-full" onClick={() => setAskBreaks(true)} disabled={running}>
                 {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({gen!.state})</> : <><Play size={16} /> สร้างตาราง</>}
               </button>

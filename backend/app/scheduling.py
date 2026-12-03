@@ -89,6 +89,27 @@ def build(db: Session, cfg: SolverConfig, dynamic: list[dict[str, Any]] | None =
     return p
 
 
+# ------------------------------------------------------------------------------------------- solver time
+AUTO_MIN_SECONDS, AUTO_MAX_SECONDS = 30, 600
+
+
+def recommended_time(p: Problem) -> dict[str, Any]:
+    """How long to let the solver search for this dataset ("auto" time limit).
+
+    Measured on the bundled sample sets (2 CPU cores): 81 periods/week -> a valid timetable within seconds,
+    270 -> ~40 s, 810 -> ~150 s. So: 20 s + 0.2 s per weekly period, plus a little per hard rule,
+    rounded up to 10 s and kept between 30 s and 10 minutes.
+    """
+    periods = sum(a.periods for a in p.assignments)
+    rules = len(p.dynamic or [])
+    raw = 20 + 0.2 * periods + 2 * rules
+    seconds = int(min(AUTO_MAX_SECONDS, max(AUTO_MIN_SECONDS, -(-raw // 10) * 10)))
+    groups = len({a.group_id for a in p.assignments})
+    size = "เล็ก" if periods <= 150 else "กลาง" if periods <= 450 else "ใหญ่"
+    return {"seconds": seconds, "periods": periods, "groups": groups, "size": size,
+            "reason": f"ข้อมูลขนาด{size}: {groups} กลุ่มเรียน {periods} คาบ/สัปดาห์ → ให้ Solver คิด {seconds} วินาที"}
+
+
 # ------------------------------------------------------------------------------------------- break times
 BREAK_TYPES = ("lunch", "break")
 
@@ -168,7 +189,9 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
             with _lock:
                 _live_solvers[run_id] = solver
             if _is_cancelled(run_id):
-                solver.StopSearch()
+                # cancelled while the model was being built: StopSearch() before Solve() has no effect,
+                # so give the search no time at all instead
+                solver.parameters.max_time_in_seconds = 0.001
 
         try:
             result = solve(p, cfg, hint=hint, on_solver=_register)

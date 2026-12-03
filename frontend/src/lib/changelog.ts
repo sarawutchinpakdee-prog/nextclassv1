@@ -35,6 +35,8 @@ export const RELEASES: Release[] = [
       new: [
         { th: "**นำเข้าไฟล์ Excel (.xlsx) และ JSON** ได้โดยตรง — Excel หนึ่งไฟล์หลายชีตนำเข้าครบทุกชุดข้อมูลในครั้งเดียว และดาวน์โหลด **แม่แบบ Excel** ได้ที่หน้านำเข้าข้อมูล",
           en: "**Import Excel (.xlsx) and JSON** directly — one workbook with a sheet per dataset imports everything at once; download the **Excel template** on the Import page", admin: true },
+        { th: "**เวลาคิดของ Solver แบบอัตโนมัติ** (ค่าเริ่มต้น) — ระบบเลือกเวลาตามขนาดข้อมูล เช่น 81 คาบ ≈ 40 วินาที · 810 คาบ ≈ 190 วินาที และบอกเหตุผลก่อนเริ่ม",
+          en: "**Automatic solver time** (default) — chosen from the size of the data, e.g. 81 periods ≈ 40 s · 810 periods ≈ 190 s, with the reason shown", admin: true },
         { th: "ปุ่ม **ยกเลิกการคำนวณ** ระหว่างจัดตาราง — หยุดได้ทันที ไม่บันทึกอะไร แล้วกดสร้างใหม่ได้",
           en: "**Cancel** button while a timetable is being solved — stops at once, saves nothing, start again any time", admin: true },
         { th: "**ชุดข้อมูลตัวอย่าง 3 ขนาด** (เล็ก 3 กลุ่ม · กลาง 10 กลุ่ม · ใหญ่ 30 กลุ่ม 810 คาบ) ให้ลองนำเข้าและจัดตารางได้จริง",
