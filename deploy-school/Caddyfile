@@ -1,6 +1,9 @@
-# Caddy หน้าบ้าน: รับที่พอร์ต 80 แล้วส่งต่อไปที่แอป, บีบอัดไฟล์ให้โหลดเร็วขึ้น
-# (ถ้าใช้ Cloudflare Tunnel, HTTPS ทำที่ Cloudflare — ตรงนี้ใช้ http ธรรมดาภายในเครื่อง)
-:80 {
+# Caddy หน้าบ้าน: รับคำขอแล้วส่งต่อไปที่แอป, บีบอัดไฟล์ให้โหลดเร็วขึ้น
+#   :80   = ครูในโรงเรียนเข้าตรงด้วย http://IP-เครื่อง
+#   :8081 = ทางเข้าของ Cloudflare Tunnel เท่านั้น (ไม่ได้เปิดออกนอกเครื่อง เปิดถึงได้เฉพาะใน docker)
+#           HTTPS ทำที่ Cloudflare แล้ว ตรงนี้จึงเป็น http ธรรมดาภายในเครื่อง
+
+(nextclass) {
 	encode zstd gzip
 
 	# ไฟล์ JS/CSS ที่ build แล้วมีชื่อไม่ซ้ำทุกครั้ง -> ให้เบราว์เซอร์เก็บไว้ได้นาน
@@ -11,6 +14,15 @@
 		max_size 20MB
 	}
 
+	log {
+		output stdout
+		format console
+		level ERROR
+	}
+}
+
+:80 {
+	import nextclass
 	reverse_proxy app:8000 {
 		# งานจัดตารางอาจใช้เวลานาน
 		transport http {
@@ -18,10 +30,21 @@
 			write_timeout 10m
 		}
 	}
+}
 
-	log {
-		output stdout
-		format console
-		level ERROR
+:8081 {
+	import nextclass
+	# บังคับ HTTPS ฝั่งเบราว์เซอร์ (Cloudflare เป็นคนถือใบรับรอง)
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8000 {
+		# IP จริงของผู้ใช้มาจาก Cloudflare (Cf-Connecting-Ip ปลอมไม่ได้) ไม่งั้นทุกคนจากนอกโรงเรียน
+		# จะดูเหมือนมาจาก IP เดียวกัน แล้วระบบกันเดารหัสผ่านจะล็อกทุกคนพร้อมกัน
+		header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+		header_up X-Real-IP {http.request.header.Cf-Connecting-Ip}
+		header_up X-Forwarded-Proto https
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
 	}
 }

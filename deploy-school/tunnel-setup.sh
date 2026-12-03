@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# เปิด/ปิด Cloudflare Tunnel ให้เข้าเว็บจากนอกโรงเรียนด้วย HTTPS (ดูขั้นตอนใน TUNNEL_CLOUDFLARE.md)
+#   sudo bash ./tunnel-setup.sh              วาง token (หรือวางคำสั่งติดตั้งทั้งบรรทัดจาก Cloudflare ก็ได้)
+#   sudo bash ./tunnel-setup.sh http2        เหมือนข้างบน แต่บังคับใช้ TCP (ถ้าไฟร์วอลล์โรงเรียนบล็อก UDP)
+#   sudo bash ./tunnel-setup.sh status       ดูว่า tunnel ต่อกับ Cloudflare ติดหรือยัง
+#   sudo bash ./tunnel-setup.sh off          ปิด tunnel (ในโรงเรียนยังเข้าได้ตามปกติ)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [ "$(id -u)" -ne 0 ]; then echo "กรุณารันด้วย sudo:  sudo bash ./tunnel-setup.sh  (ถ้าเป็น root อยู่แล้ว: bash ./tunnel-setup.sh)"; exit 1; fi
+[ -f .env ] || { echo "ไม่พบไฟล์ .env — ต้องติดตั้งระบบด้วย ./install.sh ก่อน"; exit 1; }
+grep -q "8081" Caddyfile || { echo "ไฟล์ในเครื่องนี้ยังเป็นรุ่นเก่า (Caddyfile ไม่มีพอร์ต 8081) — อัปเดตโค้ดก่อน: sudo bash ./update.sh"; exit 1; }
+
+# ตั้งค่า KEY=VALUE ใน .env (แทนบรรทัดเดิม หรือเพิ่มท้ายไฟล์) โดยไม่ต้องห่วงอักขระพิเศษใน token
+set_env() {
+  local key="$1" val="$2" tmp
+  tmp=$(mktemp)
+  awk -v k="$key" -v v="$val" 'BEGIN{d=0} $0 ~ "^"k"=" {print k"="v; d=1; next} {print} END{if(!d) print k"="v}' .env > "$tmp"
+  cat "$tmp" > .env && rm -f "$tmp"
+  chmod 600 .env
+}
+
+wait_connected() {
+  echo "กำลังรอให้ tunnel ต่อกับ Cloudflare (สูงสุด 60 วินาที)..."
+  for _ in $(seq 1 30); do
+    if docker compose logs tunnel 2>/dev/null | grep -q "Registered tunnel connection"; then
+      echo
+      echo "=================================================================="
+      echo " Tunnel ต่อกับ Cloudflare แล้ว (ในหน้า Cloudflare สถานะจะเป็น HEALTHY)"
+      echo " ขั้นต่อไปทำในหน้าเว็บ Cloudflare: เพิ่ม Public hostname"
+      echo "   Subdomain: nextclass   Domain: rvc.ac.th"
+      echo "   Service:   HTTP   ://   caddy:8081      (ต้องเป็น 8081 ไม่ใช่ 80)"
+      echo "=================================================================="
+      return 0
+    fi
+    if docker compose logs tunnel 2>/dev/null | grep -qiE "invalid token|Unauthorized|token.*(invalid|malformed)"; then
+      echo "!! Cloudflare ไม่รับ token นี้ — คัดลอกใหม่จากหน้า tunnel แล้วรันสคริปต์อีกครั้ง"; return 1
+    fi
+    sleep 2
+  done
+  echo "!! ยังต่อไม่ติดภายใน 60 วินาที  ดู log:  sudo docker compose logs tunnel --tail 30"
+  echo "   ถ้าเห็น 'failed to dial' หรือ 'timeout' อาจโดนไฟร์วอลล์บล็อก UDP ลอง:  sudo bash ./tunnel-setup.sh http2"
+  return 1
+}
+
+case "${1:-}" in
+  off)
+    set_env COMPOSE_PROFILES ""
+    docker compose --profile tunnel stop tunnel >/dev/null 2>&1 || true
+    docker compose --profile tunnel rm -f tunnel >/dev/null 2>&1 || true
+    echo "ปิด tunnel แล้ว (token ยังเก็บไว้ใน .env เปิดใหม่ได้ด้วย sudo bash ./tunnel-setup.sh แล้วกด Enter)"
+    exit 0;;
+  status)
+    docker compose --profile tunnel ps tunnel
+    docker compose --profile tunnel logs tunnel --tail 15
+    exit 0;;
+  http2) PROTO=http2;;
+  "") PROTO=auto;;
+  *) echo "ไม่รู้จักคำสั่ง '$1'  ใช้ได้: (ว่าง) | http2 | status | off"; exit 1;;
+esac
+
+OLD=$(grep -E '^CLOUDFLARE_TUNNEL_TOKEN=' .env | head -1 | cut -d= -f2- || true)
+echo "วาง token ของ Cloudflare Tunnel (หรือวางคำสั่งติดตั้งทั้งบรรทัดจากหน้า Cloudflare ก็ได้) แล้วกด Enter"
+echo "  (ในหน้า Console ของ Proxmox วางด้วย Ctrl+Shift+V หรือคลิกขวา -> Paste · ตัวอักษรจะไม่แสดงบนจอ ปกติ)"
+[ -n "$OLD" ] && echo "  มี token เดิมอยู่แล้ว: กด Enter เฉยๆ เพื่อใช้ token เดิม"
+read -r -s -p "> " INPUT; echo
+# ดึงเฉพาะ token (ข้อความ base64 ที่ขึ้นต้นด้วย eyJ) ออกจากสิ่งที่วาง
+TOKEN=$(printf '%s' "$INPUT" | grep -oE 'eyJ[A-Za-z0-9+/=_-]{40,}' | head -1 || true)
+if [ -z "$TOKEN" ]; then
+  if [ -z "$INPUT" ] && [ -n "$OLD" ]; then TOKEN="$OLD"
+  else echo "!! ไม่พบ token ในข้อความที่วาง (token ยาวมากและขึ้นต้นด้วย eyJ) ลองคัดลอกใหม่"; exit 1; fi
+fi
+echo "ได้ token แล้ว (ยาว ${#TOKEN} ตัวอักษร ลงท้ายด้วย ...${TOKEN: -6})"
+
+set_env CLOUDFLARE_TUNNEL_TOKEN "$TOKEN"
+set_env COMPOSE_PROFILES tunnel
+set_env CLOUDFLARE_TUNNEL_PROTOCOL "$PROTO"
+
+echo "== เปิด tunnel และโหลดการตั้งค่า Caddy ใหม่ =="
+docker compose up -d
+# Caddyfile ถูก mount เข้าไป ถ้าเพิ่งอัปเดตไฟล์ต้องให้ Caddy อ่านใหม่
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || docker compose restart caddy
+docker compose up -d --force-recreate tunnel
+wait_connected

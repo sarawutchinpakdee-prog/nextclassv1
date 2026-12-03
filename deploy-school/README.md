@@ -20,6 +20,7 @@
 | `backup-now.sh` | สำรองข้อมูลทันที |
 | `restore.sh` | คืนค่าข้อมูลจากไฟล์สำรอง |
 | `update.sh` | อัปเดตเป็นโค้ดล่าสุดจาก GitHub |
+| `tunnel-setup.sh` | (ไม่บังคับ) เปิด/ปิด Cloudflare Tunnel ให้เข้าจากนอกโรงเรียน ดู `TUNNEL_CLOUDFLARE.md` |
 | `docker-compose.yml`, `Caddyfile`, `.env.example` | การตั้งค่าระบบ (ปกติไม่ต้องแก้) |
 
 ---
@@ -211,20 +212,14 @@ sudo bash ./migrate-from-supabase.sh
 
 ## ขั้นที่ 8 · (ไม่บังคับ) เปิดให้เข้าจากนอกโรงเรียนด้วย HTTPS — Cloudflare Tunnel
 
-ไม่ต้องเปิดพอร์ตที่เราเตอร์ ไม่ต้องมี IP จริง ต้องมี **โดเมนที่อยู่บน Cloudflare** (เช่น `itdev.in.th` ถ้าใช้ Cloudflare อยู่แล้ว) และบัญชี Cloudflare ฟรี
+ไม่ต้องเปิดพอร์ตที่เราเตอร์ ไม่ต้องมี IP จริง ต้องมี **โดเมนที่อยู่บน Cloudflare** (เช่น `rvc.ac.th`) และบัญชี Cloudflare ฟรี
+ขั้นตอนละเอียดทีละขั้นอยู่ใน **[TUNNEL_CLOUDFLARE.md](TUNNEL_CLOUDFLARE.md)** สรุปสั้นๆ:
 
-1. <https://one.dash.cloudflare.com> → **Networks → Tunnels → Create a tunnel** → เลือก **Cloudflared** → ตั้งชื่อ `nextclass`
-2. หน้าถัดไปจะมีคำสั่งติดตั้งที่มีข้อความยาวหลัง `--token` → **คัดลอกเฉพาะ token** (ไม่ต้องรันคำสั่งนั้น)
-3. บนเซิร์ฟเวอร์ `nano .env` แก้สองบรรทัด:
-   ```
-   CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...(token)
-   COMPOSE_PROFILES=tunnel
-   ```
-   แล้ว `sudo docker compose up -d` (ใน Cloudflare สถานะ tunnel จะเป็น **Healthy**)
-4. กลับไปที่ Cloudflare → แท็บ **Public Hostname → Add**:
-   Subdomain `nextclass` · Domain `itdev.in.th` · Service Type **HTTP** · URL **`caddy:80`** → Save
-5. เปิด `https://nextclass.itdev.in.th` จากมือถือ (4G) ได้เลย HTTPS ทำให้อัตโนมัติ
-   ลิงก์/QR ตารางเรียนที่สร้างจากที่อยู่นี้ นักเรียนเปิดจากบ้านได้
+1. ตรวจ/ย้าย DNS ของโดเมนมา Cloudflare
+2. <https://one.dash.cloudflare.com> → **Networks → Tunnels → Create a tunnel** → Cloudflared → ชื่อ `nextclass` → คัดลอกคำสั่งติดตั้ง
+3. บนเซิร์ฟเวอร์ `sudo bash ./tunnel-setup.sh` แล้ววางคำสั่งนั้น (สคริปต์ดึง token และเปิด tunnel ให้)
+4. กลับไปที่ Cloudflare → **Public Hostname → Add**: Subdomain `nextclass` · Domain `rvc.ac.th` · Service **HTTP** · URL **`caddy:8081`**
+5. เปิด `https://nextclass.rvc.ac.th` จากมือถือ (4G) ได้เลย
 
 > ถ้าต้องการให้เฉพาะคนในโรงเรียน ข้ามขั้นนี้ไปได้เลย
 
