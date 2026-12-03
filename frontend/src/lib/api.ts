@@ -2,7 +2,7 @@ import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
   ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
-  ChangeRequest, ChangeRequestList, RequestCheck,
+  ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -158,6 +158,14 @@ export const api = {
   requestCancel: (id: number) => request<ChangeRequest>(`/change-requests/${id}/cancel`, { method: "POST" }),
   requestApprove: (id: number, note?: string) => request<ChangeRequest & { version_no: number }>(`/change-requests/${id}/approve`, json({ note: note || null })),
   requestReject: (id: number, note?: string) => request<ChangeRequest>(`/change-requests/${id}/reject`, json({ note: note || null })),
+  // ---- Teacher leave & substitute teaching
+  leaves: () => request<LeaveList>("/substitutions/leaves"),
+  leaveCreate: (body: { teacher_id: string; date: string; periods: number[] | null; reason: string | null }) =>
+    request<Leave>("/substitutions/leaves", json(body)),
+  leaveCancel: (id: number) => request<Leave>(`/substitutions/leaves/${id}/cancel`, { method: "POST" }),
+  subSuggestions: (id: number) => request<{ substitution: Substitution; candidates: SubCandidate[] }>(`/substitutions/${id}/suggestions`),
+  subAssign: (id: number, teacher_id: string, note?: string) => request<Substitution>(`/substitutions/${id}/assign`, json({ teacher_id, note: note || null })),
+  subUnassign: (id: number) => request<Substitution>(`/substitutions/${id}/unassign`, { method: "POST" }),
   shareList: () => request<ShareLink[]>("/share"),
   shareCreate: (body: ShareCreate) => request<ShareLink>("/share", json(body)),
   shareRevoke: (id: number) => request<ShareLink>(`/share/${id}/revoke`, { method: "POST" }),

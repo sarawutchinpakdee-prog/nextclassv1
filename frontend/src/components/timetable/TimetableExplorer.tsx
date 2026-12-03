@@ -32,6 +32,8 @@ interface Props {
   toolbarExtra?: ReactNode;
   /** Admin only: save a subject's colour (null = automatic colour). Returns the new subject -> colour map. */
   onSubjectColor?: (subjectId: string, color: string | null) => Promise<Record<string, string>>;
+  /** Small label on a lesson (entry id -> text), e.g. substitute teaching this week. */
+  marks?: Record<string, string>;
 }
 
 const PERSP_ICON = { group: GraduationCap, teacher: Users, room: DoorOpen, subject: BookOpen };
@@ -41,8 +43,8 @@ const MODES: { value: HighlightMode; label: string }[] = [
 ];
 
 // ----------------------------------------------------------------------------- lesson chip (memoised: cheap re-render on highlight)
-const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, color, onPick, onOpen }: {
-  e: Entry; persp: Perspective; rel?: Relation; dim: boolean; compact?: boolean; color: string; onPick: (e: Entry) => void; onOpen: (e: Entry) => void;
+const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, color, mark, onPick, onOpen }: {
+  e: Entry; persp: Perspective; rel?: Relation; dim: boolean; compact?: boolean; color: string; mark?: string; onPick: (e: Entry) => void; onOpen: (e: Entry) => void;
 }) {
   const primary = persp === "subject" ? e.subject_name : e.subject_name;
   return (
@@ -57,6 +59,7 @@ const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, color
       <div className={cn("truncate text-ink-500", compact ? "text-[10px]" : "text-[11px]")}>
         {persp === "subject" ? secondary(e, "subject") : secondary(e, persp)}
       </div>
+      {mark && <div className="mt-0.5 truncate rounded-md bg-amber-100/80 px-1 text-[10px] font-semibold text-amber-800">{mark}</div>}
     </button>
   );
 });
@@ -71,7 +74,7 @@ function useHighlight(entries: Entry[]) {
   return { sel, setSel, mode, setMode, rel, counts };
 }
 
-export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor }: Props) {
+export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor, marks }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
   const [persp, setPersp] = useState<Perspective>(lockedPerspective ?? "group");
@@ -135,7 +138,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   }
 
   const chipProps = (e: Entry) => ({
-    e, persp, rel: hl.rel?.get(e.id), dim: !!hl.rel && !hl.rel.has(e.id), color: colorOf(e.subject_id), onPick: pick, onOpen: open,
+    e, persp, rel: hl.rel?.get(e.id), dim: !!hl.rel && !hl.rel.has(e.id), color: colorOf(e.subject_id), mark: marks?.[e.id], onPick: pick, onOpen: open,
   });
 
   // ----------------------------------------------------------------- render helpers

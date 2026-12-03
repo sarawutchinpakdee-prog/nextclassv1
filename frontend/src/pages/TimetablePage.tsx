@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiErrorState, PageSkeleton } from "../components/states";
 import ManualEditor from "../components/timetable/ManualEditor";
 import TimetableExplorer from "../components/timetable/TimetableExplorer";
+import { substitutionMarks } from "../components/Substitutions";
 import { PageHeader, Toast } from "../components/ui";
 import { AnimatePresence } from "framer-motion";
 import { api } from "../lib/api";
@@ -46,7 +47,7 @@ export default function TimetablePage() {
       {loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} /> : data && (
         editing && canEdit ? <ManualEditor key={data.version_id ?? data.run_id} data={data} onSaved={(m) => { setToast(m); reload(); }} onClose={() => setEditing(false)} /> :
         <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport}
-          onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} />
+          onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} marks={substitutionMarks(data.substitutions)} />
       )}
       <AnimatePresence>{toast && <Toast kind="success" message={toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

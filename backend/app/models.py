@@ -1,5 +1,6 @@
 """ORM models for the 7 core datasets plus import history."""
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -336,3 +337,43 @@ class ChangeRequest(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     applied_version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+# ---------------------------------------------------------------- Teacher leave & substitute teaching
+from sqlalchemy import Date  # noqa: E402
+
+
+class TeacherLeave(Base):
+    """A teacher is away on a date (whole day, or some periods). Lessons of that teacher on that day become
+    substitution slots for an Admin to fill. The weekly timetable itself never changes."""
+    __tablename__ = "teacher_leaves"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String(64))
+    teacher_id: Mapped[str] = mapped_column(String(32), index=True)
+    leave_date: Mapped[Any] = mapped_column(Date, index=True)
+    periods: Mapped[list | None] = mapped_column(JSON, nullable=True)          # None = whole day
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")         # active | cancelled
+
+
+class Substitution(Base):
+    """One lesson of a teacher on leave, and who teaches it instead (None until an Admin confirms someone)."""
+    __tablename__ = "substitutions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    leave_id: Mapped[int] = mapped_column(Integer, index=True)
+    lesson_date: Mapped[Any] = mapped_column(Date, index=True)
+    slot_id: Mapped[str] = mapped_column(String(32))
+    day: Mapped[str] = mapped_column(String(10))
+    period: Mapped[int] = mapped_column(Integer)
+    entry_id: Mapped[str] = mapped_column(String(80))
+    assignment_id: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[str] = mapped_column(String(32))
+    class_id: Mapped[str] = mapped_column(String(32), index=True)
+    room_id: Mapped[str] = mapped_column(String(32))
+    original_teacher_id: Mapped[str] = mapped_column(String(32), index=True)
+    substitute_teacher_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="open")           # open | confirmed | cancelled
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

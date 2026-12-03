@@ -33,6 +33,8 @@ export interface TimetableData extends VersionRef {
   scope?: AccountScope | null;
   /** subject_id -> palette key (lib/subjectColors.ts) */
   subject_colors?: Record<string, string>;
+  /** substitute teaching in the next 14 days (current timetable only) */
+  substitutions?: Substitution[];
 }
 export interface SubjectColors { colors: Record<string, string>; custom: string[]; palette: string[] }
 export interface RunSel { version_id?: number | null; run_id?: number | null }
@@ -147,3 +149,18 @@ export interface ChangeRequest {
 }
 export interface ChangeRequestList { requests: ChangeRequest[]; counts: Record<RequestStatus, number>; can_decide: boolean; can_request: boolean }
 export interface RequestCheck extends EditCheck { swap_entry_id: string | null; to_room_id: string | null }
+
+// ---- Teacher leave & substitute teaching — mirrors backend/app/substitutions.py
+export interface Substitution {
+  id: number; leave_id: number; date: string; slot_id: string; day: string; period: number; start_time: string; end_time: string;
+  entry_id: string; assignment_id: string; subject_id: string; subject_name: string; class_id: string; class_name: string;
+  room_id: string; room_name: string; original_teacher_id: string; original_teacher_name: string;
+  substitute_teacher_id: string | null; substitute_teacher_name: string | null; status: "open" | "confirmed" | "cancelled";
+  note: string | null; confirmed_by: string | null; confirmed_at: string | null;
+}
+export interface Leave {
+  id: number; teacher_id: string; teacher_name: string; date: string; day: string; periods: number[] | null; reason: string | null;
+  status: "active" | "cancelled"; created_by: string; created_at: string; substitutions: Substitution[]; open: number; confirmed: number;
+}
+export interface LeaveList { start: string; end: string; today: string; leaves: Leave[]; open: number; teachers: Opt[]; periods: number[] }
+export interface SubCandidate { teacher_id: string; teacher_name: string; department: string; score: number; reasons: string[]; day_periods: number; week_substitutions: number; over_weekly_max: boolean }

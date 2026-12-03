@@ -125,7 +125,7 @@ def _active_links(db: Session) -> int:
 
 
 ACTION_TH = {"schedule.adopt": "ยืนยันตารางเป็นเวอร์ชันปัจจุบัน", "schedule.undo": "ย้อนกลับเวอร์ชัน (Undo)",
-             "schedule.restore": "กู้คืนเวอร์ชัน (Restore)", "schedule.manual_edit": "แก้ไขตารางด้วยมือ (ลากวาง/สลับคาบ)", "change_request.create": "ครูส่งคำขอเปลี่ยนคาบ", "change_request.approve": "อนุมัติคำขอเปลี่ยนคาบ", "change_request.reject": "ปฏิเสธคำขอเปลี่ยนคาบ", "change_request.cancel": "ครูยกเลิกคำขอเปลี่ยนคาบ", "proposal.apply": "นำข้อเสนอไปใช้",
+             "schedule.restore": "กู้คืนเวอร์ชัน (Restore)", "schedule.manual_edit": "แก้ไขตารางด้วยมือ (ลากวาง/สลับคาบ)", "change_request.create": "ครูส่งคำขอเปลี่ยนคาบ", "change_request.approve": "อนุมัติคำขอเปลี่ยนคาบ", "change_request.reject": "ปฏิเสธคำขอเปลี่ยนคาบ", "change_request.cancel": "ครูยกเลิกคำขอเปลี่ยนคาบ", "leave.create": "บันทึกครูลา", "leave.cancel": "ยกเลิกรายการครูลา", "substitution.assign": "กำหนดครูสอนแทน", "substitution.unassign": "ยกเลิกครูสอนแทน", "proposal.apply": "นำข้อเสนอไปใช้",
              "proposal.reject": "ปฏิเสธข้อเสนอ", "proposal.create": "สร้างข้อเสนอ", "share.create": "สร้าง QR Link",
              "share.revoke": "ยกเลิก QR Link", "ai.command": "สั่งงาน AI Copilot",
              "auth.login": "เข้าสู่ระบบ", "auth.logout": "ออกจากระบบ", "auth.change_password": "เปลี่ยนรหัสผ่าน",
@@ -188,9 +188,16 @@ def timetable(run_id: int | None = None, version_id: int | None = None, f: Filte
     lk = load_lookups(db)
     all_entries, scope = personal_scope(user, db, enrich(run, lk))
     entries = apply_filters(all_entries, f)
+    # substitute teaching in the next 14 days, shown on top of the weekly timetable (current timetable only)
+    subst = []
+    if v is None or v.is_current:
+        from datetime import timedelta
+        from ..substitutions import sub_dict, today, visible
+        t0 = today()
+        subst = [sub_dict(s, lk) for s in visible(db, user, t0, t0 + timedelta(days=13))]
     return {**version_info(v, run), "entries": entries, "total": len(all_entries), "filtered": f.active,
             "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": options(all_entries), "scope": scope,
-            "subject_colors": color_map(db)["colors"]}
+            "subject_colors": color_map(db)["colors"], "substitutions": subst}
 
 
 # ------------------------------------------------------------------------------------------- subject colours
