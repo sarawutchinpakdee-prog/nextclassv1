@@ -32,6 +32,8 @@ POLISH_MAX_PERIODS = 150         # "balanced" only polishes small data: measured
 
 def unsupported_reason(p: Problem) -> str | None:
     """Why the heuristic cannot be trusted with this problem (None = it can try)."""
+    if any(a.joint for a in p.assignments):
+        return "มีวิชาเรียนรวมหลายกลุ่ม"
     if p.dynamic:
         return "มีเงื่อนไขแบบ dynamic (น้องไทม์/ข้อเสนอ)"
     for r in p.rules:

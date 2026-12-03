@@ -45,6 +45,10 @@ export interface Availability {
 
 export interface PracticalLimit { id: string; group_id: string | null; day: string | null; max_subjects: number; enabled: boolean }
 
+export interface JointGroup { assignment_id: string; class_id: string; class_name: string; students: number }
+export interface JointItem { key?: string; subject_id: string; subject_name: string; teacher_id: string; teacher_name: string; periods: number; groups: JointGroup[]; students: number }
+export interface JointView { sets: JointItem[]; candidates: JointItem[] }
+
 export interface ActivityTemplate {
   key: string; name: string; description: string; day: string; periods: number[]; applied?: boolean;
 }
@@ -65,6 +69,9 @@ export const planningApi = {
   savePracticalLimit: (body: { group_id: string | null; day: string | null; max_subjects: number }) =>
     call<{ id: string; warnings: string[] }>("/planning/practical-limits", "PUT", body),
   removePracticalLimit: (id: string) => call<{ removed: string }>(`/planning/practical-limits/${encodeURIComponent(id)}`, "DELETE"),
+  jointLessons: () => call<JointView>("/planning/joint-lessons"),
+  saveJoint: (sets: string[][]) => call<JointView>("/planning/joint-lessons", "PUT", { sets }),
+  removeJoint: (key: string) => call<JointView>(`/planning/joint-lessons/${encodeURIComponent(key)}`, "DELETE"),
   templates: () => call<{ templates: ActivityTemplate[] }>("/planning/activity-templates"),
   previewActivity: (body: { key: string; day?: string; periods?: number[] }) =>
     call<ActivityPreview>("/planning/activity-templates/preview", "POST", body),

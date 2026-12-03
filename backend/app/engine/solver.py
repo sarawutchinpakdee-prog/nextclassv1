@@ -84,8 +84,10 @@ class _Builder:
         self.y_sr: dict[tuple[str, str], list] = defaultdict(list)
         self.y_gsr: dict[tuple[str, str, str], list] = defaultdict(list)
         gid = {a.id: a.group_id for a in self.p.assignments}
+        follower = {a.id for a in self.p.assignments if not a.joint_lead}   # joint lesson: one room booking
         for (aid, sid, rid), v in self.y.items():
-            self.y_sr[(sid, rid)].append(v)
+            if aid not in follower:
+                self.y_sr[(sid, rid)].append(v)
             self.y_gsr[(gid[aid], sid, rid)].append(v)
 
     def _xs(self, a: Assignment, slot_ids) -> list:
@@ -194,6 +196,27 @@ class _Builder:
                 vs = self.y_sr.get((s.id, rid), [])
                 if len(vs) > 1:
                     self.m.AddAtMostOne(vs)
+
+        # joint lessons: every member sits in the lead's slots and room
+        for members in p.joint_sets().values():
+            lead = members[0]
+            for f in members[1:]:
+                for s in p.slots:
+                    xl, xf = self.x.get((lead.id, s.id)), self.x.get((f.id, s.id))
+                    if xl is None or xf is None:
+                        for v in (xl, xf):
+                            if v is not None:
+                                self.m.Add(v == 0)
+                        continue
+                    self.m.Add(xl == xf)
+                    for rid in p.rooms:
+                        yl, yf = self.y.get((lead.id, s.id, rid)), self.y.get((f.id, s.id, rid))
+                        if yl is not None and yf is not None:
+                            self.m.Add(yl == yf)
+                        else:
+                            for v in (yl, yf):
+                                if v is not None:
+                                    self.m.Add(v == 0)
 
         # weekly workload limit (part of H08 teacher availability)
         for t in teachers_used:

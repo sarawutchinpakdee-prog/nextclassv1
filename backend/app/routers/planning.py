@@ -392,3 +392,89 @@ def delete_practical_limit(cid: str, db: Session = Depends(get_db)) -> dict:
     db.delete(row)
     db.commit()
     return {"removed": cid}
+
+
+# =============================================================================== joint lessons (เรียนรวม)
+# Several groups that study the same subject with the same teacher at the same time, in one room. Stored as one
+# shared teaching_assignments.joint_key; the solver then gives the members the same slots and room, the teacher
+# teaches once, and the room must hold all the groups together.
+class JointIn(BaseModel):
+    sets: list[list[str]] = Field(..., min_length=1, max_length=200)    # each set = assignment ids of the groups
+
+
+def _joint_view(db: Session) -> dict:
+    ta = db.scalars(select(models.TeachingAssignment).order_by(models.TeachingAssignment.assignment_id)).all()
+    classes = {c.class_id: c for c in db.scalars(select(models.ClassGroup)).all()}
+    subjects = {s.subject_id: s for s in db.scalars(select(models.Subject)).all()}
+    teachers = {t.teacher_id: t for t in db.scalars(select(models.Teacher)).all()}
+
+    def item(a):
+        c = classes.get(a.class_id)
+        return {"assignment_id": a.assignment_id, "class_id": a.class_id, "class_name": c.name if c else a.class_id,
+                "students": c.student_count if c else 0}
+
+    def head(a):
+        s, t = subjects.get(a.subject_id), teachers.get(a.teacher_id)
+        return {"subject_id": a.subject_id, "subject_name": s.name if s else a.subject_id, "teacher_id": a.teacher_id,
+                "teacher_name": t.name if t else a.teacher_id, "periods": a.periods_per_week}
+
+    sets, free = {}, {}
+    for a in ta:
+        if a.joint_key:
+            sets.setdefault(a.joint_key, []).append(a)
+        elif not a.alt_teacher_ids:
+            free.setdefault((a.subject_id, a.teacher_id, a.periods_per_week, a.practice_periods or 0), []).append(a)
+    out_sets = [{"key": k, **head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m)}
+                for k, m in sets.items()]
+    cands = [{**head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m)}
+             for m in free.values() if len({a.class_id for a in m}) >= 2]
+    return {"sets": out_sets, "candidates": cands}
+
+
+@router.get("/joint-lessons", dependencies=[Depends(current_user)])
+def list_joint(db: Session = Depends(get_db)) -> dict:
+    return _joint_view(db)
+
+
+@router.put("/joint-lessons", dependencies=[Depends(require_admin)])
+def put_joint(body: JointIn, db: Session = Depends(get_db)) -> dict:
+    taken = {a.joint_key for a in db.scalars(select(models.TeachingAssignment)).all() if a.joint_key}
+    made = []
+    for ids in body.sets:
+        rows = [db.get(models.TeachingAssignment, i) for i in dict.fromkeys(ids)]
+        if any(r is None for r in rows):
+            raise HTTPException(404, "ไม่พบการมอบหมายการสอนบางรายการ")
+        if len(rows) < 2:
+            raise HTTPException(422, "เรียนรวมต้องมีอย่างน้อย 2 กลุ่ม")
+        if len({r.class_id for r in rows}) < len(rows):
+            raise HTTPException(422, "มีกลุ่มเรียนซ้ำในชุดเดียวกัน")
+        if len({(r.subject_id, r.teacher_id, r.periods_per_week, r.practice_periods or 0) for r in rows}) > 1:
+            raise HTTPException(422, "วิชา ครู และจำนวนคาบของทุกกลุ่มต้องตรงกันจึงเรียนรวมได้")
+        if any(r.joint_key or r.alt_teacher_ids for r in rows):
+            raise HTTPException(422, "บางรายการเรียนรวมอยู่แล้ว หรือเป็นวิชาที่ให้ระบบเลือกครูเอง")
+        base = f"J-{rows[0].subject_id}"[:28]
+        key, n = base, 1
+        while key in taken:
+            n += 1
+            key = f"{base}-{n}"
+        taken.add(key)
+        for r in rows:
+            r.joint_key = key
+        made.append(key)
+    db.flush()
+    _gate(db)
+    db.add(models.ImportLog(source="planning", datasets="teaching_assignments", rows_imported=len(made), errors=0, warnings=0,
+                            status="success"))
+    db.commit()
+    return {"created": made, **_joint_view(db)}
+
+
+@router.delete("/joint-lessons/{key}", dependencies=[Depends(require_admin)])
+def delete_joint(key: str, db: Session = Depends(get_db)) -> dict:
+    rows = db.scalars(select(models.TeachingAssignment).where(models.TeachingAssignment.joint_key == key)).all()
+    if not rows:
+        raise HTTPException(404, f"ไม่พบชุดเรียนรวม {key}")
+    for r in rows:
+        r.joint_key = None
+    db.commit()
+    return {"removed": key, **_joint_view(db)}

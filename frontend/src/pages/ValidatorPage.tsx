@@ -28,19 +28,19 @@ export default function ValidatorPage() {
 
   return (
     <>
-      <PageHeader title="ขั้นที่ 2 · ตรวจสอบข้อมูล แล้วสร้างตาราง" subtitle="ระบบตรวจข้อมูลที่บันทึกไว้ 4 ระดับ ถ้าผ่านแล้วจะมีปุ่ม “สร้างตาราง” ปรากฏด้านล่าง"
+      <PageHeader title="ขั้นที่ 2 · ตรวจสอบข้อมูล แล้วสร้างตาราง" subtitle="ระบบตรวจข้อมูลที่บันทึกไว้ 4 ระดับ ถ้าผ่านแล้วกดปุ่ม “สร้างตาราง” ด้านบนได้เลย"
         actions={<>
           <button className="btn-ghost" onClick={reload} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> ตรวจสอบอีกครั้ง</button>
           <button className="btn-danger" onClick={clear}><Trash2 size={16} /> {confirm ? "กดอีกครั้งเพื่อยืนยัน" : "ล้างข้อมูลทั้งหมด"}</button>
         </>} />
+      {perms.generate_schedule && (
+        <GenerateCard ready={!!data && data.summary.rows > 0 && data.ok && !loading}
+          blockedReason={!data || loading ? "กำลังตรวจสอบข้อมูล…" : data.summary.rows === 0 ? "ยังไม่มีข้อมูล — ไปขั้นที่ 1 นำเข้าข้อมูลก่อน" : !data.ok ? `พบข้อผิดพลาด ${data.summary.errors} รายการ — แก้ไขในหน้านำเข้า/จัดการข้อมูลแล้วกด “ตรวจสอบอีกครั้ง”` : undefined} />
+      )}
       {error ? <ErrorBox message={error} onRetry={reload} /> : loading && !data ? <Spinner /> : data && (
         data.summary.rows === 0 ? (
           <Card className="grid place-items-center gap-2 py-16 text-sm text-ink-400"><ShieldCheck size={32} className="text-sage-400" />ยังไม่มีข้อมูลในระบบ</Card>
         ) : <ReportView report={data} title="ข้อมูลในระบบ" key={JSON.stringify(data.summary)} />
-      )}
-      {perms.generate_schedule && (
-        <GenerateCard ready={!!data && data.summary.rows > 0 && data.ok && !loading}
-          blockedReason={!data || loading ? "กำลังตรวจสอบข้อมูล…" : data.summary.rows === 0 ? "ยังไม่มีข้อมูล — ไปขั้นที่ 1 นำเข้าข้อมูลก่อน" : !data.ok ? `พบข้อผิดพลาด ${data.summary.errors} รายการ — แก้ไขในหน้านำเข้า/จัดการข้อมูลแล้วกด “ตรวจสอบอีกครั้ง”` : undefined} />
       )}
       <h2 className="mb-3 mt-8 text-sm font-bold text-ink-500">ระบบตรวจอะไรบ้าง</h2>
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

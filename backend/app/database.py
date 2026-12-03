@@ -73,7 +73,8 @@ def init_db() -> None:
 # Phase 3: columns added to existing Phase 2 tables. create_all() does not alter existing
 # tables, so add them here (portable ALTER TABLE ... ADD COLUMN, SQLite and PostgreSQL).
 _ADDED_COLUMNS = {"schedule_runs": {"purpose": "VARCHAR(20)", "constraint_set": "JSON"},
-                  "teaching_assignments": {"alt_teacher_ids": "VARCHAR(300)", "practice_periods": "INTEGER"},
+                  "teaching_assignments": {"alt_teacher_ids": "VARCHAR(300)", "practice_periods": "INTEGER",
+                                          "joint_key": "VARCHAR(32)"},
                   "user_accounts": {"phone": "VARCHAR(32)", "email": "VARCHAR(254)", "approval": "VARCHAR(20)"}}
 _ADDED_INDEXES = {"ux_schedule_versions_version_no": ("schedule_versions", "(version_no)"),
                   "ux_schedule_versions_current": ("schedule_versions", "(is_current) WHERE is_current")}

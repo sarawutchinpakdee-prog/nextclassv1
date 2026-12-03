@@ -1,0 +1,62 @@
+import { Loader2, Users2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { planningApi, type JointItem, type JointView } from "../lib/planningApi";
+import { Card, CardHeader, ErrorBox } from "./ui";
+
+/** Joint lessons (เรียนรวม): groups that study the same subject with the same teacher are timetabled together —
+ * same periods, one room that holds them all, one teacher who teaches once. Set before generating the timetable. */
+export default function JointLessons({ isAdmin, onChanged }: { isAdmin: boolean; onChanged?: () => void }) {
+  const [view, setView] = useState<JointView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = () => { setErr(null); planningApi.jointLessons().then(setView).catch((e) => setErr(e.message)); };
+  useEffect(load, []);
+
+  const run = async (fn: () => Promise<JointView>, ok: string) => {
+    setBusy(true); setMsg(null);
+    try { setView(await fn()); setMsg(ok); onChanged?.(); } catch (e) { setMsg(`ทำไม่สำเร็จ: ${(e as Error).message}`); } finally { setBusy(false); }
+  };
+  const ids = (c: JointItem) => c.groups.map((g) => g.assignment_id);
+  const label = (c: JointItem) => `${c.subject_id} ${c.subject_name} · ${c.teacher_name} · ${c.periods} คาบ · ${c.groups.map((g) => g.class_name).join(" + ")} (${c.students} คน)`;
+
+  return (
+    <Card className="mt-4" delay={0.05}>
+      <CardHeader icon={Users2} title="เรียนรวม (หลายกลุ่มเรียนพร้อมกัน)"
+        subtitle="วิชาเดียวกัน ครูคนเดียวกัน จำนวนคาบเท่ากัน ของหลายกลุ่ม จะถูกจัดให้เรียนช่วงเวลาเดียวกันในห้องเดียว (ห้องต้องจุทุกกลุ่มรวมกัน) — ตั้งก่อนสร้างตาราง"
+        action={isAdmin && view && view.candidates.length > 0 ? (
+          <button className="btn-primary" disabled={busy} onClick={() => run(() => planningApi.saveJoint(view.candidates.map(ids)), `ตั้งเรียนรวม ${view.candidates.length} วิชาแล้ว`)}>
+            {busy && <Loader2 size={15} className="animate-spin" />} ตั้งเรียนรวมทั้งหมดที่แนะนำ ({view.candidates.length})
+          </button>
+        ) : undefined} />
+      {err ? <ErrorBox message={err} onRetry={load} /> : !view ? null : (
+        <>
+          {msg && <p className="mb-2 text-xs text-ink-600">{msg}</p>}
+          <h4 className="mb-1.5 text-xs font-bold text-ink-500">เรียนรวมอยู่แล้ว ({view.sets.length})</h4>
+          <ul className="mb-3 space-y-1.5 text-sm">
+            {view.sets.length === 0 && <li className="text-xs text-ink-400">ยังไม่มี</li>}
+            {view.sets.map((c) => (
+              <li key={c.key} className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2">
+                <span>{label(c)}</span>
+                {isAdmin && <button className="text-rose-500 hover:text-rose-700" title="ยกเลิกเรียนรวม" disabled={busy}
+                  onClick={() => run(() => planningApi.removeJoint(c.key!), "ยกเลิกแล้ว")}><X size={15} /></button>}
+              </li>
+            ))}
+          </ul>
+          <h4 className="mb-1.5 text-xs font-bold text-ink-500">ที่ระบบเห็นว่าเรียนรวมได้ ({view.candidates.length})</h4>
+          <ul className="space-y-1.5 text-sm">
+            {view.candidates.length === 0 && <li className="text-xs text-ink-400">ไม่มีวิชาที่ซ้ำกันข้ามกลุ่ม</li>}
+            {view.candidates.map((c, i) => (
+              <li key={i} className="flex items-center justify-between gap-2 rounded-xl bg-sage-50/70 px-3 py-2">
+                <span>{label(c)}</span>
+                {isAdmin && <button className="btn-ghost px-2 py-1 text-xs" disabled={busy}
+                  onClick={() => run(() => planningApi.saveJoint([ids(c)]), "ตั้งเรียนรวมแล้ว — มีผลตอนสร้างตารางครั้งถัดไป")}>เรียนรวม</button>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}

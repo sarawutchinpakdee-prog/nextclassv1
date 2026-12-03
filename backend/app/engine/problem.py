@@ -78,6 +78,12 @@ class Assignment:
     # "" = the whole subject as before; "theory" / "practice" = one part of a subject split at import
     # (teaching_assignments.practice_periods). The practice part needs a practical room and gets S16 blocks.
     kind: str = ""
+    # Joint lesson ("เรียนรวม"): assignments of several groups with the same non-empty `joint` are taught together —
+    # same slots, same room, one teacher who teaches them once. The first member is the lead (`joint_lead`); the
+    # others follow it. `joint_students` = students of all member groups (room capacity); 0 = not a joint lesson.
+    joint: str = ""
+    joint_lead: bool = True
+    joint_students: int = 0
 
     @property
     def flexible(self) -> bool:
@@ -161,7 +167,7 @@ class Problem:
         """Fixed-teacher assignments per teacher (flexible ones are in flexible_by_teacher)."""
         d: dict[str, list[Assignment]] = defaultdict(list)
         for a in self.assignments:
-            if not a.flexible:
+            if not a.flexible and a.joint_lead:   # a joint lesson is one lesson for its teacher
                 d[a.teacher_id].append(a)
         return d
 
@@ -201,9 +207,23 @@ class Problem:
             return subj.room_type if subj.room_type in PRACTICAL_ROOM_TYPES else "practical"
         return subj.room_type
 
-    def has_practical_room(self, a: Assignment) -> bool:
+    def students_of(self, a: Assignment) -> int:
+        """Students in the room for this lesson: the group, or all groups of a joint lesson."""
+        if a.joint_students:
+            return a.joint_students
         grp = self.groups.get(a.group_id)
-        need = grp.students if grp else 0
+        return grp.students if grp else 0
+
+    def joint_sets(self) -> dict[str, list[Assignment]]:
+        """joint key -> members (lead first)."""
+        d: dict[str, list[Assignment]] = defaultdict(list)
+        for a in self.assignments:
+            if a.joint:
+                d[a.joint].append(a)
+        return {k: sorted(v, key=lambda a: (not a.joint_lead, a.id)) for k, v in d.items()}
+
+    def has_practical_room(self, a: Assignment) -> bool:
+        need = self.students_of(a)
         return any(r.type in PRACTICAL_ROOM_TYPES and r.capacity >= need for r in self.rooms.values())
 
     def room_type_ok(self, a: Assignment, room: Room, allow_general: bool | None = None) -> bool:
@@ -220,8 +240,10 @@ class Problem:
         """H10 rule: room type must fit the subject and capacity must fit the group."""
         subj = self.subjects[a.subject_id]
         grp = self.groups[a.group_id]
-        if room.capacity < grp.students:
-            return False, f"ห้อง {room.id} จุ {room.capacity} คน แต่ {grp.name} มี {grp.students} คน"
+        need = self.students_of(a)
+        if room.capacity < need:
+            who = f"{grp.name} (เรียนรวม)" if a.joint_students else grp.name
+            return False, f"ห้อง {room.id} จุ {room.capacity} คน แต่ {who} มี {need} คน"
         if self.room_type_ok(a, room):
             return True, None
         req = self.required_room_type(a)
@@ -234,11 +256,10 @@ class Problem:
 
     def room_cost(self, a: Assignment, room: Room) -> int:
         """S18 cost of putting assignment a in room (0 = ideal)."""
-        grp = self.groups[a.group_id]
         req = self.required_room_type(a)
         ok = room.type in PRACTICAL_ROOM_TYPES if req == "practical" else room.type == req
         mismatch = 0 if ok else 3
-        waste = min(3, max(0, room.capacity - grp.students) // 15)
+        waste = min(3, max(0, room.capacity - self.students_of(a)) // 15)
         return mismatch + waste
 
     ROOM_COST_MAX = 6
@@ -260,7 +281,7 @@ class Problem:
 
     def assignments_of_target(self, target_type: str, target_id: str) -> list[Assignment]:
         if target_type == "teacher":   # flexible assignments are handled separately (teacher not known yet)
-            return [a for a in self.assignments if a.teacher_id == target_id and not a.flexible]
+            return [a for a in self.assignments if a.teacher_id == target_id and not a.flexible and a.joint_lead]
         if target_type == "class":
             return [a for a in self.assignments if a.group_id == target_id]
         if target_type == "subject":
@@ -343,8 +364,9 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
             issues.append({"rule": a["assignment_id"], "message": f"{a['assignment_id']}: ไม่พบครู {', '.join(unknown)} ในรายชื่อครู จึงไม่ใช้เป็นตัวเลือก"})
             cands = [t for t in cands if t == a["teacher_id"] or t in teachers]
         base = Assignment(a["assignment_id"], a["teacher_id"], a["subject_id"], a["class_id"], int(a["periods_per_week"]),
-                          tuple(cands) if len(cands) > 1 else ())
+                          tuple(cands) if len(cands) > 1 else (), joint=str(a.get("joint_key") or "").strip())
         assignments.extend(_split_practice(base, a.get("practice_periods"), all_ids))
+    _link_joint(assignments, groups, issues)
     slot_ids = {s.id for s in slots}
     rules: list[Rule] = []
     for c in records.get("constraints", []):
@@ -373,6 +395,37 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
         attach(p, dynamic)
     _lock_restricted_teachers(p)
     return p
+
+
+def _link_joint(assignments: list[Assignment], groups: dict[str, Group], issues: list[dict[str, Any]]) -> None:
+    """teaching_assignments.joint_key -> joint lessons. Members must be the same subject, teacher and hours of different
+    groups (and not a flexible teacher); a set that does not fit is reported and taught separately."""
+    sets: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for i, a in enumerate(assignments):
+        if a.joint:
+            sets[(a.joint, a.kind)].append(i)
+    for (key, kind), idx in sets.items():
+        members = [assignments[i] for i in idx]
+        why = None
+        if len(members) < 2:
+            why = "มีวิชาเดียวในชุดนี้"
+        elif len({m.group_id for m in members}) < len(members):
+            why = "มีกลุ่มเรียนซ้ำในชุดเดียวกัน"
+        elif any(m.group_id not in groups for m in members):
+            why = "มีกลุ่มเรียนที่ไม่อยู่ในข้อมูล"
+        elif len({(m.subject_id, m.teacher_id, m.periods) for m in members}) > 1:
+            why = "วิชา/ครู/จำนวนคาบของแต่ละกลุ่มไม่ตรงกัน"
+        elif any(m.flexible for m in members):
+            why = "วิชาที่ให้ระบบเลือกครูเองเรียนรวมไม่ได้"
+        if why:
+            issues.append({"rule": key, "message": f"เรียนรวม {key}: {why} — จัดแยกกลุ่มเหมือนเดิม"})
+            for i in idx:
+                assignments[i] = dataclasses.replace(assignments[i], joint="")
+            continue
+        total = sum(groups[m.group_id].students for m in members)
+        jk = f"{key}:{kind}" if kind else key
+        for n, i in enumerate(sorted(idx, key=lambda i: assignments[i].id)):
+            assignments[i] = dataclasses.replace(assignments[i], joint=jk, joint_lead=(n == 0), joint_students=total)
 
 
 PRACTICE_SUFFIX = "-P"

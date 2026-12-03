@@ -24,3 +24,25 @@ def test_rejects_bad_day_and_unknown_group(client):
     client.post("/api/sample/load")
     assert client.put("/api/planning/practical-limits", json={"day": "XXX"}).status_code == 422
     assert client.put("/api/planning/practical-limits", json={"group_id": "NOPE"}).status_code == 422
+
+
+@pytest.mark.integration
+def test_joint_lessons_api_roundtrip(client):
+    client.post("/api/sample/load")
+    v = client.get("/api/planning/joint-lessons").json()
+    assert v["sets"] == []
+    # make two groups share a subject + teacher + periods through the data API's own rows
+    rows = client.get("/api/datasets/teaching_assignments", params={"limit": 500}).json()["rows"]
+    seen = {}
+    for r in rows:
+        seen.setdefault((r["subject_id"], r["teacher_id"], r["periods_per_week"]), []).append(r["assignment_id"])
+    pair = next((ids for ids in seen.values() if len(ids) >= 2), None)
+    if pair is None:
+        pytest.skip("sample data has no subject taught by one teacher to two groups")
+    r = client.put("/api/planning/joint-lessons", json={"sets": [pair[:2]]})
+    assert r.status_code == 200, r.text
+    key = r.json()["created"][0]
+    assert any(s["key"] == key for s in r.json()["sets"])
+    assert client.put("/api/planning/joint-lessons", json={"sets": [pair[:2]]}).status_code == 422   # already joint
+    assert client.delete(f"/api/planning/joint-lessons/{key}").status_code == 200
+    assert client.get("/api/planning/joint-lessons").json()["sets"] == []

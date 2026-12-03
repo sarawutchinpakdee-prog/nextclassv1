@@ -107,9 +107,10 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
         if room is None:
             add("H10", f"ไม่พบห้อง {e['room_id']}", {"room": e["room_id"]}, [e], e.get("day"), e.get("period"))
         else:
-            if grp and room.capacity < grp.students:
-                add("H10", f"ห้อง {room.id} จุ {room.capacity} คน แต่ {grp.name} มี {grp.students} คน",
-                    {"room": room.id, "class": grp.id, "capacity": room.capacity, "students": grp.students},
+            need = a.joint_students if a is not None and a.joint_students else (grp.students if grp else 0)
+            if grp and room.capacity < need:
+                add("H10", f"ห้อง {room.id} จุ {room.capacity} คน แต่ {grp.name}{' (เรียนรวม)' if a is not None and a.joint_students else ''} มี {need} คน",
+                    {"room": room.id, "class": grp.id, "capacity": room.capacity, "students": need},
                     [e], e.get("day"), e.get("period"))
             if subj:
                 if a is not None and a.subject_id == subj.id:
@@ -137,9 +138,33 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
             if a.day == b.day and a.period < b.period and a.start and a.end and b.start and b.end \
                     and a.start < b.end and b.start < a.end:
                 overlapping.add(frozenset({(a.day, a.period), (b.day, b.period)}))
+    def joint_of(e: dict[str, Any]) -> str:
+        a = assigns.get(e.get("assignment_id"))
+        return a.joint if a is not None else ""
+
+    # joint lessons: all members must be taught at the same time in the same room (they count as one lesson)
+    by_joint: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for e in entries:
+        if joint_of(e):
+            by_joint[joint_of(e)][e["class_id"]].append(e)
+    for jk, per_group in by_joint.items():
+        checked["H01"] += 1
+        shapes = {g: sorted((when(e), e["room_id"]) for e in es) for g, es in per_group.items()}
+        members = {a.group_id for a in p.assignments if a.joint == jk}
+        if len({tuple(x) for x in shapes.values()}) > 1 or set(shapes) != members:
+            add("H01", f"วิชาเรียนรวม {jk.split(':')[0]} ของกลุ่ม {', '.join(sorted(members))} ต้องเรียนพร้อมกันในห้องเดียวกันทุกคาบ",
+                {"joint": jk.split(":")[0]}, [e for es in per_group.values() for e in es])
+
     for cid, key, label in (("H01", "teacher_id", "ครู"), ("H02", "room_id", "ห้อง"), ("H03", "class_id", "กลุ่ม")):
         buckets: dict[tuple, list] = defaultdict(list)
+        seen_joint: set[tuple] = set()
         for e in entries:
+            jk = joint_of(e)
+            if jk and cid != "H03":      # one joint lesson = one booking of its teacher / room
+                k = (jk, e[key], *when(e))
+                if k in seen_joint:
+                    continue
+                seen_joint.add(k)
             buckets[(e[key], *when(e))].append(e)
         checked[cid] += len(buckets)
         for (ent, day, period), es in buckets.items():
@@ -175,7 +200,16 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
                 add(cid, f"{r.target_type} {r.target_id} ไม่พร้อมในคาบ {e['slot_id']} ({r.id}: {r.note or 'unavailable'})",
                     {r.target_type: r.target_id, "rule": r.id}, [e], e.get("day"), e.get("period"))
     # weekly workload limit (H08)
-    tload: Counter[str] = Counter(e["teacher_id"] for e in entries)
+    tload: Counter[str] = Counter()
+    seen_tl: set[tuple] = set()
+    for e in entries:
+        jk = joint_of(e)
+        if jk:
+            k = (jk, e["teacher_id"], *when(e))
+            if k in seen_tl:
+                continue
+            seen_tl.add(k)
+        tload[e["teacher_id"]] += 1
     for t in p.teachers.values():
         checked["H08"] += 1
         if tload.get(t.id, 0) > t.max_per_week:

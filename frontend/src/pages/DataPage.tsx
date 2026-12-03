@@ -3,6 +3,7 @@ import { Download, FileDown, Info, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import ActivityTemplates from "../components/ActivityTemplates";
+import JointLessons from "../components/JointLessons";
 import PracticalLimit from "../components/PracticalLimit";
 import TeacherAvailability from "../components/TeacherAvailability";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner } from "../components/ui";
@@ -104,6 +105,7 @@ export default function DataPage() {
           {isRooms && rows.data && rows.data.rows.length > 0 && !roomSel && (
             <p className="mt-3 text-xs text-ink-500">คลิกแถวห้องเพื่อกำหนดคาบที่ปิดห้อง (ซ่อมแซม/ไม่ใช้งาน) หรือปิดทั้งสัปดาห์ — ตัวจัดตารางจะไม่ใช้ห้องในคาบที่ปิด</p>
           )}
+          {active === "teaching_assignments" && <JointLessons isAdmin={perms.isAdmin} onChanged={() => { void rows.reload(); }} />}
           {isClasses && <PracticalLimit groupId={classSel} isAdmin={perms.isAdmin}
             groupName={rows.data?.rows.find((r) => String(r.class_id) === classSel)?.name as string | undefined} />}
           {isRooms && roomSel && <TeacherAvailability kind="room" teacherId={roomSel} isAdmin={perms.isAdmin} />}

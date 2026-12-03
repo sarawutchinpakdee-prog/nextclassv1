@@ -3,7 +3,7 @@ import { ArrowRight, CircleX, Loader2, Play, Settings, Wand2 } from "lucide-reac
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { statusTh } from "../lib/meta";
+import { cn, statusTh } from "../lib/meta";
 import { useAsync } from "../lib/useAsync";
 import GenerateDialog from "./GenerateDialog";
 import { Card, CardHeader, Toast } from "./ui";
@@ -66,7 +66,7 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
 
   const running = !!gen && ["queued", "running"].includes(gen.state);
   return (
-    <Card delay={0.06} className="mt-4 border-sage-300">
+    <Card delay={0.06} className={cn("mb-4 border-2 border-sage-400 shadow-lg", ready && "ring-4 ring-sage-200/70")}>
       <CardHeader icon={Wand2} title="สร้างตาราง" subtitle={ready ? "ข้อมูลพร้อมแล้ว — ให้ AI จัดตาราง (OR-Tools) แล้วตรวจซ้ำอัตโนมัติ" : "แก้ข้อมูลให้ผ่านการตรวจสอบก่อน จึงจะสร้างตารางได้"} />
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
         <label className="block text-xs font-semibold text-ink-500">เวลาให้ AI คิด
