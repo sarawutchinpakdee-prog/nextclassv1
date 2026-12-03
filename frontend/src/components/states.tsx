@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { CalendarX2, CloudOff, DatabaseZap, Lock, SearchX, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { cn } from "../lib/meta";
@@ -86,7 +87,9 @@ export function Modal({ open, onClose, title, children, wide, footer }: {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [open, onClose]);
-  return (
+  // Rendered on <body>: inside an animated card (CSS transform) "position: fixed" would be relative to the card,
+  // squeezing the dialog into it and letting the next card cover its buttons.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/25 p-0 backdrop-blur-sm sm:items-center sm:p-4 print:hidden"
@@ -104,7 +107,8 @@ export function Modal({ open, onClose, title, children, wide, footer }: {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
