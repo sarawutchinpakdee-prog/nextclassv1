@@ -1,10 +1,13 @@
-import { ArrowRight, CheckCircle2, Download, Hand, Wand2 } from "lucide-react";
-import { DATASET_META } from "../lib/meta";
-import type { AutofixResult } from "../lib/types";
+import { ArrowRight, CheckCircle2, Download, Hand, Loader2, Pencil, Save, Trash2, Wand2 } from "lucide-react";
+import { useState } from "react";
+import { DATASET_META, cn } from "../lib/meta";
+import type { AutofixResult, DatasetInfo, FixEdit, FixRow, ManualIssue } from "../lib/types";
+import { Modal } from "./states";
 import { Card, CardHeader } from "./ui";
 
 /** Result of "แก้ไขข้อผิดพลาดอัตโนมัติ" on the import page: every change made to the files, the errors that are
- *  left for a person (with why they were not fixed), and the repaired files to download. */
+ *  left for a person (with why they were not fixed and a "แก้เอง" button to edit those rows here), and the
+ *  repaired files to download. */
 
 function download(name: string, content: string) {
   // BOM so Excel opens Thai text correctly
@@ -16,8 +19,11 @@ function download(name: string, content: string) {
 
 const dsName = (k: string) => DATASET_META[k]?.label ?? k;
 
-export default function AutofixPanel({ result }: { result: AutofixResult }) {
+export default function AutofixPanel({ result, specs, onEdit }: {
+  result: AutofixResult; specs: DatasetInfo[]; onEdit: (edits: FixEdit[]) => Promise<void>;
+}) {
   const after = result.report.summary.errors;
+  const [editing, setEditing] = useState<ManualIssue | null>(null);
   return (
     <Card>
       <CardHeader icon={Wand2} title="แก้ไขข้อผิดพลาดอัตโนมัติ"
@@ -39,7 +45,7 @@ export default function AutofixPanel({ result }: { result: AutofixResult }) {
                     <span className="inline-flex flex-wrap items-center gap-1">
                       <span className="rounded bg-rose-50 px-1 text-rose-700 line-through">{f.before || "(ว่าง)"}</span>
                       <ArrowRight size={12} className="text-ink-400" />
-                      <span className="rounded bg-sage-100 px-1 font-semibold text-sage-800">{f.after}</span>
+                      <span className="rounded bg-sage-100 px-1 font-semibold text-sage-800">{f.after || "(ว่าง)"}</span>
                     </span>
                   </td>
                   <td className="text-ink-600">{f.reason}</td>
@@ -59,9 +65,14 @@ export default function AutofixPanel({ result }: { result: AutofixResult }) {
           <div className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-800"><Hand size={15} /> {`ต้องแก้เอง ${after} รายการ`}</div>
           <ul className="space-y-1.5 text-xs">
             {result.manual.map((m, i) => (
-              <li key={i} className="rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2">
-                <div className="text-rose-800"><b>{dsName(m.dataset)}</b>{m.row != null && ` · บรรทัด ${m.row}`} — <span data-no-i18n>{m.message}</span></div>
-                <div className="mt-0.5 text-ink-600">{m.reason}{m.suggestion && <span className="text-ink-500"> · {m.suggestion}</span>}</div>
+              <li key={i} className="flex flex-col gap-2 rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-2 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="text-rose-800"><b>{dsName(m.dataset)}</b>{m.row != null && ` · บรรทัด ${m.row}`} — <span data-no-i18n>{m.message}</span></div>
+                  <div className="mt-0.5 text-ink-600">{m.reason}{m.suggestion && <span className="text-ink-500"> · {m.suggestion}</span>}</div>
+                </div>
+                {m.rows.length > 0 ? (
+                  <button type="button" className="btn-primary shrink-0 px-3 py-1.5 text-xs" onClick={() => setEditing(m)}><Pencil size={13} /> แก้เอง</button>
+                ) : <span className="shrink-0 text-[11px] text-ink-400">ข้อมูลอยู่ในระบบ — แก้ในหน้าข้อมูล</span>}
               </li>
             ))}
           </ul>
@@ -76,6 +87,94 @@ export default function AutofixPanel({ result }: { result: AutofixResult }) {
           </button>
         ))}
       </div>
+
+      {editing && <FixDialog issue={editing} specs={specs} onClose={() => setEditing(null)}
+        onSave={async (edits) => { await onEdit(edits); setEditing(null); }} />}
     </Card>
+  );
+}
+
+/** Edit the rows behind one error: change cells, or delete a row. */
+function FixDialog({ issue, specs, onClose, onSave }: {
+  issue: ManualIssue; specs: DatasetInfo[]; onClose: () => void; onSave: (edits: FixEdit[]) => Promise<void>;
+}) {
+  const key = (r: FixRow) => `${r.filename}:${r.line}`;
+  const [vals, setVals] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(issue.rows.map((r) => [key(r), { ...r.values }])));
+  const [del, setDel] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // "หมายถึง 'T013' หรือไม่?" -> one-click use of the suggested value in the error's own row and column
+  const suggested = issue.suggestion?.match(/'([^']+)'/)?.[1];
+  const own = issue.rows.find((r) => r.line === issue.row && r.dataset === issue.dataset);
+
+  const set = (r: FixRow, c: string, v: string) => setVals((x) => ({ ...x, [key(r)]: { ...x[key(r)], [c]: v } }));
+
+  async function save() {
+    const edits: FixEdit[] = [];
+    for (const r of issue.rows) {
+      if (del[key(r)]) { edits.push({ filename: r.filename, line: r.line, delete: true }); continue; }
+      for (const [c, v] of Object.entries(vals[key(r)])) if (v !== r.values[c]) edits.push({ filename: r.filename, line: r.line, column: c, value: v });
+    }
+    if (!edits.length) { onClose(); return; }
+    setBusy(true); setErr(null);
+    try { await onSave(edits); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={() => !busy && onClose()} wide title={<span className="inline-flex items-center gap-2"><Pencil size={17} /> แก้เอง</span>}
+      footer={<>
+        <button className="btn-ghost" onClick={onClose} disabled={busy}>ยกเลิก</button>
+        <button className="btn-primary" onClick={save} disabled={busy}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} บันทึกการแก้และตรวจใหม่</button>
+      </>}>
+      <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div className="font-semibold" data-no-i18n>{issue.message}</div>
+        <div className="mt-0.5 text-ink-600">{issue.reason}</div>
+      </div>
+      {suggested && own && own.focus && (
+        <button type="button" className="btn-ghost mt-2 px-3 py-1.5 text-xs" onClick={() => set(own, own.focus!, suggested)}>
+          {`ใช้ค่าที่แนะนำ: ${suggested}`}
+        </button>
+      )}
+      {err && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+
+      <div className="mt-3 space-y-3">
+        {issue.rows.map((r) => {
+          const spec = specs.find((s) => s.key === r.dataset);
+          const gone = !!del[key(r)];
+          return (
+            <section key={key(r)} className={cn("rounded-2xl border p-3", gone ? "border-rose-200 bg-rose-50/40" : "border-sage-100 bg-white/60")}>
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-ink-800">{dsName(r.dataset)}</span>
+                <span className="text-ink-500" data-no-i18n>{r.filename} · {`บรรทัด ${r.line}`}</span>
+                <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-rose-700">
+                  <input type="checkbox" checked={gone} onChange={(e) => setDel((x) => ({ ...x, [key(r)]: e.target.checked }))} />
+                  <Trash2 size={13} /> ลบแถวนี้
+                </label>
+              </div>
+              <div className={cn("grid gap-2 sm:grid-cols-2 lg:grid-cols-3", gone && "pointer-events-none opacity-40")}>
+                {(spec?.columns ?? Object.keys(r.values).map((name) => ({ name, enum: [] as string[], required: false, description: "" }))).map((c) => {
+                  const v = vals[key(r)][c.name] ?? "";
+                  const focus = r.focus === c.name;
+                  const field = cn("mt-0.5 w-full rounded-lg border bg-white px-2 py-1.5 text-sm text-ink-900 outline-none",
+                    focus ? "border-amber-400 ring-2 ring-amber-200" : "border-sage-100 focus:border-sage-300");
+                  return (
+                    <label key={c.name} className="text-[11px] font-semibold text-ink-500" title={c.description}>
+                      <span data-no-i18n>{c.name}</span>{c.required && <span className="text-rose-500"> *</span>}
+                      {c.enum.length ? (
+                        <select className={field} value={v} onChange={(e) => set(r, c.name, e.target.value)}>
+                          <option value="">—</option>
+                          {!c.enum.includes(v) && v && <option value={v}>{v}</option>}
+                          {c.enum.map((o) => <option key={o} value={o}>{o}</option>)}
+                        </select>
+                      ) : <input className={field} value={v} onChange={(e) => set(r, c.name, e.target.value)} data-no-i18n />}
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }

@@ -6,7 +6,7 @@ import ReportView from "../components/ReportView";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner, Toast } from "../components/ui";
 import { api } from "../lib/api";
 import { DATASET_META, cn } from "../lib/meta";
-import type { AutofixResult, DatasetInfo, ValidationReport } from "../lib/types";
+import type { AutofixResult, DatasetInfo, FixEdit, ValidationReport } from "../lib/types";
 import { useAsync } from "../lib/useAsync";
 
 // Phase 5: flexible recognition — same rules as the backend (app/csv_specs.py). Order matters.
@@ -223,19 +223,32 @@ export default function ImportPage() {
     setBusy("fix");
     try {
       const r = await api.autofixFiles(uploadSet());
-      const next = r.files.map((x) => new File([x.content], x.filename, { type: "text/csv" }));
-      setTypes(new Map());
-      setFiles(next);
-      setReport(r.report);
-      setFixed(r);
-      setToast({ kind: r.report.ok ? "success" : "error",
-        message: `แก้อัตโนมัติ ${r.fixes.length} จุด · ข้อผิดพลาด ${r.before.errors} → ${r.report.summary.errors}`
-          + (r.report.ok ? " — พร้อมนำเข้า" : " — ที่เหลือต้องแก้เอง") });
+      applyResult(r, fixed);
+      setToast(r.fixes.length || r.report.ok
+        ? { kind: "success", message: `แก้อัตโนมัติ ${r.fixes.length} จุด · ข้อผิดพลาด ${r.before.errors} → ${r.report.summary.errors}`
+            + (r.report.ok ? " — พร้อมนำเข้า" : " — ที่เหลือกด “แก้เอง” ได้") }
+        : { kind: "success", message: "ไม่มีจุดที่แก้อัตโนมัติได้เพิ่มแล้ว — ที่เหลือกดปุ่ม “แก้เอง” ในรายการได้เลย" });
     } catch (e) {
       setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Put repaired files in place of the selected ones; changes made earlier stay listed. */
+  function applyResult(r: AutofixResult, prev: AutofixResult | null) {
+    setTypes(new Map());
+    setFiles(r.files.map((x) => new File([x.content], x.filename, { type: "text/csv" })));
+    setReport(r.report);
+    setFixed(prev ? { ...r, fixes: [...prev.fixes, ...r.fixes], before: prev.before } : r);
+  }
+
+  /** A person's own fixes from the "แก้เอง" dialog; errors are re-checked right away. */
+  async function manualEdit(edits: FixEdit[]) {
+    const r = await api.editFiles(uploadSet(), edits);
+    applyResult(r, fixed);
+    setToast({ kind: "success", message: `แก้แล้ว ${r.fixes.length} จุด · เหลือข้อผิดพลาด ${r.report.summary.errors} รายการ`
+      + (r.report.ok ? " — พร้อมนำเข้า" : "") });
   }
 
   async function loadDemo(variant: "clean" | "with_errors") {
@@ -392,7 +405,7 @@ export default function ImportPage() {
           </button>
         </div>
       )}
-      {fixed && <div className="mt-4"><AutofixPanel result={fixed} /></div>}
+      {fixed && <div className="mt-4"><AutofixPanel result={fixed} specs={specs.data ?? []} onEdit={manualEdit} /></div>}
       {report && <div className="mt-4"><ReportView report={report} key={JSON.stringify(report.summary)} /></div>}
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

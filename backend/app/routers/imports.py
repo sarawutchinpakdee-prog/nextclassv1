@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -55,6 +55,23 @@ async def autofix_files(files: list[UploadFile] = File(...), db: Session = Depen
     from ..autofix import autofix
 
     return autofix(db, await _read(files))
+
+
+@router.post("/import/edit", dependencies=_any_role)
+async def edit_files(files: list[UploadFile] = File(...), edits: str = Form(...), db: Session = Depends(get_db)):
+    """Dry run: apply a person's own fixes to the uploaded CSVs (set a cell / delete a row, by file and line),
+    validate again and return the edited files. `edits` is a JSON list. Nothing is saved."""
+    import json
+
+    from ..autofix import apply_edits
+
+    try:
+        items = json.loads(edits)
+        if not isinstance(items, list) or len(items) > 500:
+            raise ValueError("edits ต้องเป็นรายการ (ไม่เกิน 500 รายการ)")
+        return apply_edits(db, await _read(files), items)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/import/commit", response_model=ImportResult, dependencies=_admin)

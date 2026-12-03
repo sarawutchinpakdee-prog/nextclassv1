@@ -6,7 +6,7 @@ import type {
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
-  ProposalEntries, Role, ValidationReport, VersionInfo, Account, LoginResult, UsersData, AutofixResult,
+  ProposalEntries, Role, ValidationReport, VersionInfo, Account, LoginResult, UsersData, AutofixResult, FixEdit,
 } from "./types";
 
 // Access: after login the backend gets "Authorization: Bearer <login token>" (user accounts). Before any account
@@ -89,6 +89,12 @@ export const api = {
   validateFiles: (files: File[]) => request<ValidationReport>("/import/validate", { method: "POST", body: form(files) }),
   /** Repair what is clear in the files and validate again (nothing is saved). */
   autofixFiles: (files: File[]) => request<AutofixResult>("/import/autofix", { method: "POST", body: form(files) }),
+  /** Apply a person's own fixes (set a cell / delete a row) and validate again (nothing is saved). */
+  editFiles: (files: File[], edits: FixEdit[]) => {
+    const fd = form(files);
+    fd.append("edits", JSON.stringify(edits));
+    return request<AutofixResult>("/import/edit", { method: "POST", body: fd });
+  },
   importFiles: (files: File[]) => request<ImportResult>("/import/commit", { method: "POST", body: form(files) }),
   loadSample: () => request<ImportResult>("/sample/load", { method: "POST" }),
   clear: () => request<{ cleared: boolean }>("/data", { method: "DELETE" }),

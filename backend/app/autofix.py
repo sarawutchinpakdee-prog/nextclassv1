@@ -315,6 +315,85 @@ def _manual(issue: dict[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------------------------------- entry point
+def _tables(files: list[tuple[str, bytes]]) -> dict[str, Table]:
+    tables: dict[str, Table] = {}
+    for name, data in files:
+        key = detect_dataset(name, data)
+        if key and key not in tables:
+            t = Table(name, key, data)
+            if t.inp is not None:
+                tables[key] = t
+    return tables
+
+
+def _row_out(t: Table, line: int, focus: str | None) -> dict[str, Any] | None:
+    r = t.row(line)
+    if r is None:
+        return None
+    values = {c: ((r.get(h) or "") if (h := t.header(c)) else "") for c in SPECS[t.key].column_names}
+    return {"dataset": t.key, "filename": t.filename, "line": line, "values": values, "focus": focus}
+
+
+def _rows_where(t: Table | None, column: str, value: str, focus: str) -> list[dict[str, Any]]:
+    if t is None or t.inp is None or not (h := t.header(column)):
+        return []
+    out = []
+    for line, idx in t.by_line.items():
+        if (t.inp.rows[idx].get(h) or "").strip() == value and (row := _row_out(t, line, focus)):
+            out.append(row)
+    return out
+
+
+def related_rows(issue: dict[str, Any], tables: dict[str, Table], report: Report) -> list[dict[str, Any]]:
+    """The uploaded rows a person would edit to fix this error (empty when the data is not in an uploaded file)."""
+    t = tables.get(issue["dataset"])
+    rows: list[dict[str, Any]] = []
+    if t is not None and issue.get("row") is not None:
+        if row := _row_out(t, issue["row"], issue.get("column")):
+            rows.append(row)
+        if issue["code"] in ("duplicate_key", "duplicate_combination") and (m := re.search(r"บรรทัด (\d+)", issue["message"])):
+            if first := _row_out(t, int(m.group(1)), issue.get("column")):
+                rows.insert(0, first)
+        return rows
+    msg = issue["message"]
+    words = set(re.findall(r"[\w\-./]+", msg))
+    code = issue["code"]
+    if code in ("teacher_overload", "teacher_exceeds_slots", "teacher_no_room"):
+        ids = {str(r["teacher_id"]) for r in _clean(report, "teachers") if r.get("teacher_id")}
+        for tid in sorted(ids & words):
+            rows += _rows_where(tables.get("teachers"), "teacher_id", tid, "max_periods_per_week")
+            rows += _rows_where(tables.get("teaching_assignments"), "teacher_id", tid, "periods_per_week")
+    elif code == "class_overload":
+        for c in _clean(report, "classes"):
+            if c.get("class_id") and (str(c["class_id"]) in words or (c.get("name") and str(c["name"]) in msg)):
+                rows += _rows_where(tables.get("teaching_assignments"), "class_id", str(c["class_id"]), "periods_per_week")
+                break
+    elif code == "room_type_missing" and (m := re.search(r"ประเภท '([^']+)'", msg)):
+        rows += _rows_where(tables.get("subjects"), "room_type", m.group(1), "room_type")
+    return rows[:40]
+
+
+def _clean(report: Report, key: str) -> list[dict[str, Any]]:
+    res = report.datasets.get(key)
+    return res.clean_rows if res is not None else []
+
+
+def _result(db: Session, before: dict[str, Any], current: list[tuple[str, bytes]], fixes: list[Fix]) -> dict[str, Any]:
+    from .services import validate_uploads
+
+    after, _ = validate_uploads(db, current)
+    rep = after.to_dict()
+    tables = _tables(current)
+    return {
+        "fixes": [asdict(f) for f in fixes],
+        "before": before,
+        "report": rep,
+        "manual": [{**i, "reason": _manual(i), "rows": related_rows(i, tables, after)}
+                   for i in rep["issues"] if i["severity"] == "error"],
+        "files": [{"filename": n, "content": d.decode("utf-8-sig")} for n, d in current],
+    }
+
+
 def autofix(db: Session, files: list[tuple[str, bytes]]) -> dict[str, Any]:
     """Validate, repair what is clear, validate again. Returns the repaired files, the fixes and both reports."""
     from .dataset_adapter import adapt
@@ -328,13 +407,7 @@ def autofix(db: Session, files: list[tuple[str, bytes]]) -> dict[str, Any]:
     # a fix can uncover the next error (e.g. a repaired id lets a duplicate show), so repeat a few times
     for _pass in range(MAX_PASSES):
         report, _uploaded = validate_uploads(db, current)
-        tables: dict[str, Table] = {}
-        for name, data in current:
-            key = detect_dataset(name, data)
-            if key and key not in tables:
-                t = Table(name, key, data)
-                if t.inp is not None:
-                    tables[key] = t
+        tables = _tables(current)
         got = _one_pass(report, tables)
         # every file is rewritten at least once: UTF-8, comma separated, template header names
         out = []
@@ -355,12 +428,46 @@ def autofix(db: Session, files: list[tuple[str, bytes]]) -> dict[str, Any]:
         key = detect_dataset(name, dict(current)[name]) or name
         for old, new in ren:
             fixes.append(Fix(key, name, 1, new, old, new, "เปลี่ยนชื่อหัวคอลัมน์ให้ตรงกับ Template"))
-    after, _ = validate_uploads(db, current)
-    rep = after.to_dict()
-    return {
-        "fixes": [asdict(f) for f in fixes],
-        "before": before.to_dict()["summary"],
-        "report": rep,
-        "manual": [{**i, "reason": _manual(i)} for i in rep["issues"] if i["severity"] == "error"],
-        "files": [{"filename": n, "content": d.decode("utf-8-sig")} for n, d in current],
-    }
+    return _result(db, before.to_dict()["summary"], current, fixes)
+
+
+def apply_edits(db: Session, files: list[tuple[str, bytes]], edits: list[dict[str, Any]]) -> dict[str, Any]:
+    """A person's own fixes: set cells or delete rows (by file name and line), then validate again.
+
+    edits: [{"filename", "line", "column", "value"}] or [{"filename", "line", "delete": true}].
+    Lines are the line numbers of the files as sent (the ones the report and `rows` showed).
+    """
+    from .services import validate_uploads
+
+    before, _ = validate_uploads(db, files)
+    tables = {t.filename: t for t in _tables(files).values()}
+    done: list[Fix] = []
+    for e in edits:
+        t = tables.get(e.get("filename") or "")
+        if t is None or t.inp is None:
+            raise ValueError(f"ไม่พบไฟล์ '{e.get('filename')}'")
+        line = int(e.get("line") or 0)
+        r = t.row(line)
+        if r is None:
+            raise ValueError(f"{t.filename}: ไม่พบบรรทัด {line}")
+        if e.get("delete"):
+            t.drop.add(t.by_line[line])
+            done.append(Fix(t.key, t.filename, line, None, f"บรรทัด {line}", "(ลบ)", "แก้เอง: ลบแถว"))
+            continue
+        col = e.get("column")
+        if SPECS[t.key].column(col or "") is None:
+            raise ValueError(f"{t.filename}: ไม่มีคอลัมน์ '{col}'")
+        value = str(e.get("value") or "")[:500]
+        h = t.header(col)
+        if h is None:   # the file lacks this column: add it
+            t.inp.headers.append(col)
+            t.mapping[col] = h = col
+        before_v = r.get(h) or ""
+        if before_v != value:
+            r[h] = value
+            done.append(Fix(t.key, t.filename, line, col, before_v, value, "แก้เอง"))
+    current = []
+    for name, data in files:
+        t = tables.get(name)
+        current.append((name, t.to_bytes()[0]) if t is not None else (name, data))
+    return _result(db, before.to_dict()["summary"], current, done)

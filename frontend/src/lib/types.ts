@@ -199,6 +199,11 @@ export interface AutofixResult {
   fixes: AutoFix[];
   before: ValidationReport["summary"];
   report: ValidationReport;
-  manual: (Issue & { reason: string })[];
+  manual: ManualIssue[];
   files: { filename: string; content: string }[];
 }
+
+/** A file row a person can edit to fix an error left over by auto-fix (line = line in the file as sent). */
+export interface FixRow { dataset: string; filename: string; line: number; values: Record<string, string>; focus: string | null }
+export type ManualIssue = Issue & { reason: string; rows: FixRow[] };
+export type FixEdit = { filename: string; line: number; column: string; value: string } | { filename: string; line: number; delete: true };

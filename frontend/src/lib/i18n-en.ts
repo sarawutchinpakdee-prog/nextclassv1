@@ -1033,6 +1033,15 @@ const en: Record<string, string> = {
   "— พร้อมนำเข้า": "— ready to import",
   "— ที่เหลือต้องแก้เอง": "— the rest must be fixed by hand",
   "พบข้อผิดพลาด {0} รายการ": "{0} errors found",
+  "แก้เอง": "Fix myself",
+  "ข้อมูลอยู่ในระบบ — แก้ในหน้าข้อมูล": "This data is already stored — edit it on the Data page",
+  "บันทึกการแก้และตรวจใหม่": "Apply and check again",
+  "ใช้ค่าที่แนะนำ: {0}": "Use suggestion: {0}",
+  "บรรทัด {0}": "line {0}",
+  "ลบแถวนี้": "Delete this row",
+  "— ที่เหลือกด “แก้เอง” ได้": "— fix the rest with “Fix myself”",
+  "ไม่มีจุดที่แก้อัตโนมัติได้เพิ่มแล้ว — ที่เหลือกดปุ่ม “แก้เอง” ในรายการได้เลย": "Nothing more can be fixed automatically — use “Fix myself” on the items below",
+  "แก้แล้ว {0} จุด · เหลือข้อผิดพลาด {1} รายการ": "Changed {0} · {1} errors left",
   "ให้ระบบแก้สิ่งที่แก้ได้แน่ชัดให้อัตโนมัติ (คำสะกดผิด รหัสตัวพิมพ์ไม่ตรง ตัวเลขเป็นคำ รูปแบบเวลา/วัน แถวซ้ำ ฯลฯ) — แสดงทุกจุดที่แก้ให้ตรวจก่อนนำเข้า":
     "Let the system fix what has a clear answer (typos, id letter case, numbers in words, time/day formats, duplicate rows …) — every change is listed for review before import",
   // break times asked before generating (GenerateDialog)
