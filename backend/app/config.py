@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Next Class — Smart Academic Timetable System"
-    app_version: str = "1.2.0"
+    app_version: str = "1.3.0"
     # Phase 5: development | production. In production the API refuses to start without ADMIN_TOKEN and
     # VIEWER_TOKEN (dev-mode X-Role headers are never accepted), hides /docs unless ENABLE_DOCS=true,
     # and never returns internal error details.

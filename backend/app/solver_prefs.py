@@ -43,6 +43,11 @@ class SolverPrefs(BaseModel):
     fewer_room_changes: bool = True
     room_fit: bool = True
     short_days: bool = True
+    # solver time the "สร้างตาราง" card starts from: 0 = automatic from the data size (the UI sends the choice with each run)
+    time_limit_seconds: int = Field(0, ge=0, le=3600)
+    # advanced; None = leave the server default (SOLVER_* environment) alone
+    random_seed: int | None = Field(None, ge=0, le=2_147_483_647)
+    num_workers: int | None = Field(None, ge=1, le=64)
 
 
 def load_prefs(db: Session) -> SolverPrefs:
@@ -53,6 +58,11 @@ def load_prefs(db: Session) -> SolverPrefs:
         return SolverPrefs(**json.loads(row.value))
     except Exception:  # damaged row: fall back to the defaults rather than blocking generation
         return SolverPrefs()
+
+
+def is_configured(db: Session) -> bool:
+    """True once an Admin has saved the settings page at least once (the UI asks for that before the first generation)."""
+    return db.get(models.AppSetting, KEY) is not None
 
 
 def save_prefs(db: Session, prefs: SolverPrefs, user_name: str) -> None:
@@ -72,6 +82,10 @@ def prefs_overrides(prefs: SolverPrefs) -> dict[str, Any]:
         "max_consecutive_theory": prefs.max_consecutive_theory,
         "allow_general_in_special_rooms": not prefs.strict_special_rooms,
     }
+    if prefs.random_seed is not None:
+        out["random_seed"] = prefs.random_seed
+    if prefs.num_workers is not None:
+        out["num_workers"] = prefs.num_workers
     weights: dict[str, int] = {}
     for name, keys in TOGGLES.items():
         if getattr(prefs, name):

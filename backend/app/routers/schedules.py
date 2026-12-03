@@ -18,7 +18,7 @@ from ..engine.config import SOFT_IDS, SOFT_LABELS, SolverConfig
 from ..engine.diagnosis import precheck
 from ..engine.schedule_validator import HARD_LABELS
 from ..proposals import audit
-from ..solver_prefs import SolverPrefs, load_prefs, save_prefs, with_prefs
+from ..solver_prefs import SolverPrefs, is_configured, load_prefs, save_prefs, with_prefs
 from ..scheduling import break_periods, build, cancel, recommended_time, dataset_gate, make_config, revalidate, set_breaks, submit
 
 router = APIRouter(prefix="/schedules", tags=["scheduling"], dependencies=[Depends(current_user)])
@@ -144,7 +144,7 @@ def put_breaks(req: BreaksUpdate, db: Session = Depends(get_db), user: User = De
 @router.get("/settings")
 def get_settings_prefs(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Saved generation preferences (the defaults of every run) and the rules that are always enforced."""
-    return {"prefs": load_prefs(db).model_dump(),
+    return {"prefs": load_prefs(db).model_dump(), "configured": is_configured(db),
             "hard_constraints": [{"id": k, "label": v} for k, v in HARD_LABELS.items()]}
 
 

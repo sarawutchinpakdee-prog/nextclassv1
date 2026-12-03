@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { ArrowRight, CircleX, Loader2, Play, Wand2 } from "lucide-react";
+import { ArrowRight, CircleX, Loader2, Play, Settings, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -14,6 +14,11 @@ import { Card, CardHeader, Toast } from "./ui";
 export default function GenerateCard({ ready, blockedReason }: { ready: boolean; blockedReason?: string }) {
   const [limit, setLimit] = useState(0);   // 0 = auto: the server picks the time from the size of the data
   const rec = useAsync(() => api.recommendedTime().catch(() => null), []);
+  // the settings page must be saved once before the first generation
+  const cfg = useAsync(() => api.solverSettings().catch(() => null), []);
+  // the solver time starts from the saved default (settings page); the list here only changes this run
+  useEffect(() => { if (cfg.data) setLimit(cfg.data.prefs.time_limit_seconds); }, [cfg.data]);
+  const needSettings = !!cfg.data && !cfg.data.configured;
   const [askBreaks, setAskBreaks] = useState(false);
   const [gen, setGen] = useState<{ id: number; state: string; message?: string | null } | null>(null);
   const [done, setDone] = useState<{ id: number; ok: boolean } | null>(null);
@@ -73,12 +78,17 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
           {limit === 0 && rec.data && <span className="mt-1 block text-[11px] font-normal text-ink-500">{rec.data.reason}</span>}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row md:flex-col">
-          <button className="btn-primary" onClick={() => setAskBreaks(true)} disabled={!ready || running} title={!ready ? blockedReason : undefined}>
-            {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({statusTh(gen!.state)})</> : <><Play size={16} /> สร้างตาราง</>}
-          </button>
+          {needSettings && ready && !running ? (
+            <Link className="btn-primary" to="/settings"><Settings size={16} /> ไปตั้งค่าการจัดตารางก่อน</Link>
+          ) : (
+            <button className="btn-primary" onClick={() => setAskBreaks(true)} disabled={!ready || running || cfg.loading} title={!ready ? blockedReason : undefined}>
+              {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({statusTh(gen!.state)})</> : <><Play size={16} /> สร้างตาราง</>}
+            </button>
+          )}
           {running && <button className="btn-ghost text-rose-700" onClick={cancelGen}><CircleX size={16} /> ยกเลิกการคำนวณ</button>}
         </div>
       </div>
+      {needSettings && ready && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">ก่อนสร้างตารางครั้งแรก ต้องไปตรวจและกด “บันทึกการตั้งค่า” ที่หน้า ตั้งค่าการจัดตาราง ก่อน (ทำครั้งเดียว)</p>}
       {!ready && blockedReason && <p className="mt-3 text-xs font-semibold text-rose-600">{blockedReason}</p>}
       {done?.ok && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sage-50 px-4 py-3 text-sm">

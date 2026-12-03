@@ -184,8 +184,9 @@ export interface SolverPrefs {
   max_consecutive_periods: number; max_consecutive_theory: number; strict_special_rooms: boolean;
   spread_subjects: boolean; reduce_student_gaps: boolean; reduce_teacher_gaps: boolean; balance_teacher_day: boolean;
   balance_teacher_load: boolean; practice_blocks: boolean; fewer_room_changes: boolean; room_fit: boolean; short_days: boolean;
+  time_limit_seconds: number; random_seed: number | null; num_workers: number | null;
 }
-export interface SolverSettingsData { prefs: SolverPrefs; hard_constraints: { id: string; label: string }[] }
+export interface SolverSettingsData { prefs: SolverPrefs; configured: boolean; hard_constraints: { id: string; label: string }[] }
 export interface BreakInfo { periods: BreakPeriod[]; max_consecutive_periods: number }
 
 /** POST /manual-edit/suggest — how = "room" (free room, same period) | "move" (nearest free period) | "revert". */

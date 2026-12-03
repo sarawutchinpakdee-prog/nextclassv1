@@ -1,5 +1,6 @@
 import { AnimatePresence } from "framer-motion";
-import { CalendarCog, Loader2, Save, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { CalendarCog, ChevronDown, Loader2, Save, School, ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner, Toast } from "../components/ui";
 import { api } from "../lib/api";
@@ -52,6 +53,7 @@ export default function SettingsPage() {
   const [pick, setPick] = useState<Record<number, boolean>>({});
   const [year, setYear] = useState("");
   const [term, setTerm] = useState("1");
+  const [school, setSchool] = useState({ school_name: "", assembly_label: "", assembly_time: "" });
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
 
@@ -60,7 +62,8 @@ export default function SettingsPage() {
     if (breaks.data) setPick(Object.fromEntries(breaks.data.periods.map((p) => [p.period, p.state === "break"])));
   }, [breaks.data]);
   useEffect(() => {
-    if (sheet.data) { const t = parseTerm(sheet.data.term); setYear(t.year); setTerm(t.term); }
+    if (sheet.data) { const t = parseTerm(sheet.data.term); setYear(t.year); setTerm(t.term);
+      setSchool({ school_name: sheet.data.school_name, assembly_label: sheet.data.assembly_label, assembly_time: sheet.data.assembly_time }); }
   }, [sheet.data]);
 
   // periods that are "mixed" (break on some days only) are left alone: only a tap changes them
@@ -75,11 +78,11 @@ export default function SettingsPage() {
       const changes: Record<number, boolean> = {};
       for (const p of breaks.data?.periods ?? []) if (touched.has(p.period)) changes[p.period] = pick[p.period];
       if (Object.keys(changes).length) await api.setBreaks(changes);
-      await api.setSheetSettings({ term: `${term}/${year}` });
+      await api.setSheetSettings({ term: `${term}/${year}`, ...school });
       await api.setSolverSettings(prefs);
       touched.clear();
       await Promise.all([solver.reload(), breaks.reload(), sheet.reload()]);
-      setToast({ kind: "success", message: "บันทึกการตั้งค่าแล้ว — ใช้กับการสร้างตารางครั้งต่อไป" });
+      setToast({ kind: "success", message: "บันทึกการตั้งค่าแล้ว — ไปที่ “ตรวจสอบ → สร้างตาราง” ได้เลย" });
     } catch (e) {
       setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     } finally { setBusy(false); }
@@ -99,6 +102,7 @@ export default function SettingsPage() {
         actions={canEdit ? <button className="btn-primary" onClick={save} disabled={busy}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} บันทึกการตั้งค่า
         </button> : undefined} />
+      {canEdit && !solver.data.configured && <p className="mb-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-800">ยังไม่เคยบันทึกการตั้งค่า — ตรวจค่าด้านล่างแล้วกด “บันทึกการตั้งค่า” ก่อนจึงจะสร้างตารางได้</p>}
       {!canEdit && <p className="mb-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-800">ดูได้อย่างเดียว — เฉพาะผู้ดูแลระบบ (Admin) ที่แก้การตั้งค่าได้</p>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
@@ -160,6 +164,34 @@ export default function SettingsPage() {
           </Card>
 
           <Card>
+            <CardHeader icon={Timer} title="เวลาคิดของ AI" subtitle="ค่าเริ่มต้นของปุ่ม “สร้างตาราง” (เปลี่ยนเฉพาะครั้งนั้นได้ที่หน้าสร้างตาราง)" />
+            <select value={prefs.time_limit_seconds} onChange={(e) => set("time_limit_seconds", Number(e.target.value))} disabled={!canEdit}
+              className="w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm sm:max-w-sm">
+              <option value={0}>อัตโนมัติตามขนาดข้อมูล (แนะนำ)</option>
+              {[30, 60, 120, 300, 600].map((n) => <option key={n} value={n}>{n} วินาที</option>)}
+            </select>
+          </Card>
+
+          <Card>
+            <CardHeader icon={School} title="หัวตารางและไฟล์ส่งออก" subtitle="แสดงที่หัวตารางเรียน, PDF และไฟล์ส่งออก (โลโก้ตั้งที่หน้าตารางเรียน → ตั้งค่าหัวตาราง)" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-ink-500 sm:col-span-2">ชื่อโรงเรียน
+                <input value={school.school_name} maxLength={200} onChange={(e) => setSchool({ ...school, school_name: e.target.value })} disabled={!canEdit}
+                  className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm" />
+              </label>
+              <label className="block text-xs font-semibold text-ink-500">ชื่อกิจกรรมหน้าเสาธง
+                <input value={school.assembly_label} maxLength={60} onChange={(e) => setSchool({ ...school, assembly_label: e.target.value })} disabled={!canEdit}
+                  className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm" />
+              </label>
+              <label className="block text-xs font-semibold text-ink-500">เวลากิจกรรมหน้าเสาธง
+                <input value={school.assembly_time} maxLength={20} placeholder="07:40-08:00" onChange={(e) => setSchool({ ...school, assembly_time: e.target.value })} disabled={!canEdit}
+                  className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm" />
+                <span className="mt-1 block text-[11px] font-normal text-ink-500">เว้นว่าง = ไม่แสดงคอลัมน์นี้ในตาราง</span>
+              </label>
+            </div>
+          </Card>
+
+          <Card>
             <CardHeader icon={SlidersHorizontal} title="เงื่อนไขการจัดคาบ" subtitle="เปิด = ให้ AI พยายามทำให้ได้ · ปิด = ไม่นำมาคิด (ข้อที่ปิดอาจทำให้ตารางสวยน้อยลงแต่จัดง่ายขึ้น)" />
             <ul className="divide-y divide-sage-100">
               {TOGGLES.map((t) => (
@@ -172,6 +204,36 @@ export default function SettingsPage() {
                 </li>
               ))}
             </ul>
+          </Card>
+
+          <Card>
+            <CardHeader icon={SlidersHorizontal} title="ข้อมูลที่ตั้งที่หน้าอื่น" subtitle="เป็นข้อมูลรายครู/รายกลุ่ม จึงตั้งที่หน้าเฉพาะของมัน" />
+            <ul className="space-y-1.5 text-sm text-ink-700">
+              <li>• ช่วงเวลาที่ครูไม่ว่างสอน และกิจกรรมคาบตายตัว (โฮมรูม ชุมนุม) — <Link className="font-semibold text-sage-700 underline" to="/data">ไปหน้าจัดการข้อมูล</Link></li>
+              <li>• จำนวนวันเรียนและคาบต่อวัน มาจากไฟล์คาบเวลาที่นำเข้า — <Link className="font-semibold text-sage-700 underline" to="/import">ไปหน้านำเข้าข้อมูล</Link></li>
+              <li>• สีของวิชา — ตั้งที่หน้า <Link className="font-semibold text-sage-700 underline" to="/timetable">ดูตารางเรียน</Link></li>
+            </ul>
+          </Card>
+
+          <Card>
+            <details>
+              <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-bold text-ink-800">ขั้นสูง <ChevronDown size={16} /></summary>
+              <p className="mt-2 text-xs text-ink-500">ปกติไม่ต้องแก้ — เว้นว่างไว้ให้ระบบใช้ค่ามาตรฐาน</p>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <label className="block text-xs font-semibold text-ink-500">เลขสุ่มเริ่มต้น (random seed)
+                  <input type="number" min={0} value={prefs.random_seed ?? ""} disabled={!canEdit}
+                    onChange={(e) => set("random_seed", e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value))))}
+                    className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm" />
+                  <span className="mt-1 block text-[11px] font-normal text-ink-500">เปลี่ยนเลขเพื่อให้ AI ลองจัดตารางคนละแบบ</span>
+                </label>
+                <label className="block text-xs font-semibold text-ink-500">จำนวนแกนประมวลผลที่ใช้
+                  <input type="number" min={1} max={64} value={prefs.num_workers ?? ""} disabled={!canEdit}
+                    onChange={(e) => set("num_workers", e.target.value === "" ? null : Math.min(64, Math.max(1, Math.floor(Number(e.target.value)))))}
+                    className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm" />
+                  <span className="mt-1 block text-[11px] font-normal text-ink-500">เครื่องที่ช้าหรือใช้ร่วมกับงานอื่นให้ลดลง</span>
+                </label>
+              </div>
+            </details>
           </Card>
         </div>
 

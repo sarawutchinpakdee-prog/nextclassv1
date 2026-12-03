@@ -93,15 +93,28 @@ def test_solver_settings_saved_and_used_as_defaults(client):
 
     got = client.get("/api/schedules/settings", headers=ADMIN).json()
     assert got["prefs"]["max_consecutive_periods"] == 4 and got["prefs"]["spread_subjects"] is True
+    assert got["configured"] is False                  # the UI makes the Admin save the settings once before generating
     assert any(h["id"] == "H01" for h in got["hard_constraints"])
 
     body = {**got["prefs"], "spread_subjects": False, "strict_special_rooms": True, "max_consecutive_periods": 3}
     assert client.put("/api/schedules/settings", json=body, headers={"X-Role": "viewer", "X-User": "v"}).status_code == 403
     assert client.put("/api/schedules/settings", json={**body, "bogus": 1}, headers=ADMIN).status_code == 422
     assert client.put("/api/schedules/settings", json=body, headers=ADMIN).status_code == 200
-    assert client.get("/api/schedules/settings", headers=ADMIN).json()["prefs"]["spread_subjects"] is False
+    got = client.get("/api/schedules/settings", headers=ADMIN).json()
+    assert got["prefs"]["spread_subjects"] is False and got["configured"] is True
 
     # switched-off rules get weight 0; the strict-room switch flips allow_general_in_special_rooms
     cfg = make_config(prefs_overrides(SolverPrefs(**body)))
     assert cfg.weights()["S11"] == 0 and cfg.weights()["S19"] == 0 and cfg.weights()["S12"] == 10
     assert cfg.allow_general_in_special_rooms is False and cfg.max_consecutive_periods == 3
+
+
+def test_advanced_prefs_default_to_server_values():
+    from app.scheduling import make_config
+    from app.solver_prefs import SolverPrefs, prefs_overrides
+
+    base = make_config(prefs_overrides(SolverPrefs()))                       # blank = leave the server defaults alone
+    assert (base.random_seed, base.num_workers) == (make_config(None).random_seed, make_config(None).num_workers)
+    cfg = make_config(prefs_overrides(SolverPrefs(random_seed=7, num_workers=2, time_limit_seconds=120)))
+    assert (cfg.random_seed, cfg.num_workers) == (7, 2)
+    assert cfg.time_limit_seconds == make_config(None).time_limit_seconds    # the time default is used by the UI, not forced here

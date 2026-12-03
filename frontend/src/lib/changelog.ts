@@ -27,6 +27,30 @@ export const KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed", "security",
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.0",
+    date: "2026-12-02",
+    title: { th: "หน้าตั้งค่าการจัดตาราง · น้องไทม์ใช้ค่าตั้งเดียวกัน · Export ข้อมูลดิบ (รหัส)",
+      en: "Schedule settings page · Copilot follows the same settings · raw ID export" },
+    changes: {
+      new: [
+        { th: "หน้า **ตั้งค่าการจัดตาราง** (เมนู “ข้อมูลเพิ่มเติม”) — ตั้งปีการศึกษา/ภาคเรียน คาบพัก จำนวนคาบเรียนติดกันสูงสุด และสวิตช์เงื่อนไขการจัดคาบ เช่น กระจายวิชาให้ทั่วสัปดาห์ ลดคาบว่างของนักเรียนและครู กระจายภาระครู ตั้งครั้งเดียวใช้ทุกครั้งที่สร้างตาราง พร้อมกล่อง “เงื่อนไขที่ใช้เสมอ” ที่บอกกฎบังคับ",
+          en: "**Schedule settings** page (under “More data”) — set the academic year/term, break periods, the maximum back-to-back periods and switches for scheduling rules such as spreading subjects over the week, fewer free periods for students and teachers, and balanced teacher workload. Set once, used every time you create a timetable; a box lists the always-enforced rules", admin: true },
+        { th: "**Export ข้อมูลดิบ (รหัส)** เป็น CSV — คอลัมน์ `group_id, timeslot_id, subject_id, teacher_id, room_id` ตามรูปแบบข้อมูลนำเข้า ตรงกับตัวกรองที่เลือก (ที่หน้า “ดูตารางเรียน” → Export)",
+          en: "**Raw ID export** as CSV — columns `group_id, timeslot_id, subject_id, teacher_id, room_id` like the imported data, following the active filters (Timetable → Export)", admin: true },
+      ],
+      improved: [
+        { th: "หน้าตั้งค่าการจัดตารางตั้ง **เวลาคิดของ AI**, **ชื่อโรงเรียนและเวลากิจกรรมหน้าเสาธง** และค่าขั้นสูง (random seed, จำนวนแกนประมวลผล) ได้ในที่เดียว มีลิงก์ไปหน้าครูไม่ว่าง/กิจกรรมคาบตายตัว",
+          en: "The settings page also holds the **AI thinking time**, the **school name and assembly time** and advanced options (random seed, CPU cores), with links to teacher availability and fixed-period activities", admin: true },
+        { th: "**ต้องบันทึกการตั้งค่าก่อนสร้างตารางครั้งแรก** — ปุ่ม “สร้างตาราง” จะพาไปหน้าตั้งค่าก่อน (ทำครั้งเดียว)",
+          en: "**Settings must be saved before the first timetable** — the “Create timetable” button first leads to the settings page (once)", admin: true },
+        { th: "**น้องไทม์ใช้การตั้งค่าเดียวกัน** — ข้อเสนอแก้ตารางของน้องไทม์ใช้ค่าจากหน้าตั้งค่าเป็นค่าเริ่มต้น ถ้าคำสั่งระบุเป้าหมายเองจะใช้ตามคำสั่ง",
+          en: "**Copilot follows the same settings** — its timetable proposals start from the settings page; what a command asks for explicitly still wins", admin: true },
+        { th: "ค่าเริ่มต้นของ **เรียนติดกันสูงสุด** เป็น 4 คาบ และเลือกได้ที่หน้าตั้งค่า (หน้าก่อนสร้างตารางยังปรับเฉพาะครั้งนั้นได้)",
+          en: "The default **maximum back-to-back periods** is 4 and is chosen on the settings page (the dialog before creating can still change it for that run)", admin: true },
+      ],
+    },
+  },
+  {
     version: "1.2.0",
     date: "2026-12-02",
     title: { th: "นำเข้า Excel/JSON · ยกเลิกการคำนวณ · ชุดข้อมูลเล็ก–กลาง–ใหญ่ · นักเรียนรายบุคคล",
