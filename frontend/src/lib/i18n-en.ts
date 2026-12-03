@@ -1015,6 +1015,24 @@ const en: Record<string, string> = {
   "วันเสาร์": "Saturday",
   "วันอาทิตย์": "Sunday",
   "เลือก{0}ด้านบนเพื่อดูแบบใบตารางเรียน": "Pick one {0} above to see it as a timetable sheet",
+  // break times asked before generating (GenerateDialog)
+  "ก่อนสร้างตาราง: ตั้งเวลาพัก": "Before generating: set break times",
+  "กำลังโหลดคาบเวลา…": "Loading periods…",
+  "1. พักกี่โมง?": "1. When is the break?",
+  "เลือกคาบที่เป็นเวลาพัก (ทุกวัน) — กดซ้ำเพื่อยกเลิก": "Pick the break periods (every day) — click again to undo",
+  "· พัก": "· break",
+  "พักบางวัน (คงเดิม)": "Break on some days (unchanged)",
+  "มีกิจกรรมบางวัน": "Activity on some days",
+  "เวลาพัก:": "Break time:",
+  "— ไม่มีวิชาไหนถูกจัดลงช่วงนี้": "— no lesson is placed in it",
+  "ยังไม่ได้เลือกเวลาพัก — ตารางอาจมีเรียนตลอดทั้งวัน": "No break chosen — lessons may run all day",
+  "2. เรียนติดกันได้สูงสุดกี่คาบ?": "2. Most back-to-back periods?",
+  "ไม่จำกัด": "No limit",
+  "เรียนครบ {0} คาบติดกันแล้ว ต้องมีคาบว่างหรือเวลาพักก่อนเรียนต่อ": "After {0} periods in a row a free period or break must follow",
+  "ไม่บังคับให้มีคาบว่างระหว่างวัน": "No free period is required during the day",
+  "เวลาพักที่เลือกจะบันทึกลงข้อมูลคาบเวลา (ใช้กับตารางที่สร้างครั้งต่อไปด้วย และแสดงเป็นช่อง “พัก” ในตาราง/PDF) · ถ้าเงื่อนไขเข้มเกินจนจัดไม่ได้ ระบบจะแจ้งสาเหตุ":
+    "The chosen break times are saved to the period data (used for later timetables too, shown as a break in the timetable / PDF) · If the rules are too tight to schedule, the system explains why",
+  "ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”": "You will be asked for break times first · A new timetable is not used until you press “Use as current timetable”",
 };
 
 export default en;

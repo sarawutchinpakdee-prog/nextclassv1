@@ -208,6 +208,21 @@ class _Builder:
             else:
                 self.m.Add(total <= teacher.max_per_week)
 
+        # rest between lessons (part of H09): in any k+1 back-to-back periods a group has at most k lessons
+        k = p.max_consecutive_periods
+        if k:
+            lit = self._lit("max_consecutive", {"constraint_id": "H09", "rule": None, "kind": "max_consecutive_periods",
+                                                "target": "ทุกกลุ่มเรียน", "detail": f"เรียนติดกันได้ไม่เกิน {k} คาบ"}) \
+                if self.diagnose else None
+            for g, al in bg.items():
+                for d in p.days:
+                    for w in p.runs(d, k + 1):
+                        xs = [self.x[(a.id, s.id)] for s in w for a in al if (a.id, s.id) in self.x]
+                        if len(xs) > k:
+                            c = self.m.Add(sum(xs) <= k)
+                            if lit is not None:
+                                c.OnlyEnforceIf(lit)
+
         # availability rules in diagnose mode (H08 teacher, H09 group, H07 subject/room)
         if self.diagnose:
             for r in p.hard_rules("unavailable"):
@@ -509,6 +524,8 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
         return SolveResult(status="MODEL_INVALID", message="ไม่มีข้อมูลการมอบหมายการสอน (teaching_assignments) ให้จัด")
     if not p.slots:
         return SolveResult(status="MODEL_INVALID", message="ไม่มีคาบเรียน (slot_type = class) ใน timeslots")
+    # the validator reads the limit from the Problem, so a schedule is checked against the rule it was solved with
+    p.max_consecutive_periods = cfg.max_consecutive_periods
     b = _Builder(p, cfg)
     b.variables()
     b.hard()

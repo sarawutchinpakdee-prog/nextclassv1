@@ -181,6 +181,32 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
         if tload.get(t.id, 0) > t.max_per_week:
             add("H08", f"{t.name} สอน {tload[t.id]} คาบ เกินภาระสูงสุด {t.max_per_week} คาบ/สัปดาห์",
                 {"teacher": t.id, "scheduled": tload[t.id], "max": t.max_per_week}, [])
+    # rest between lessons (H09): no group studies more than k back-to-back periods
+    k = p.max_consecutive_periods
+    if k:
+        gday: dict[tuple[str, str], dict[str, dict[str, Any]]] = defaultdict(dict)
+        for e in entries:
+            gday[(e["class_id"], e["day"])][e["slot_id"]] = e
+        for (g, day), by_slot in sorted(gday.items()):
+            checked["H09"] += 1
+            # split the day's lessons into runs of back-to-back teaching periods (a break slot is not teaching)
+            runs: list[list[dict[str, Any]]] = []
+            prev = None
+            for s in p.day_slots(day):
+                e = by_slot.get(s.id)
+                if e is None:
+                    prev = None
+                    continue
+                if prev is not None and s.period == prev + 1:
+                    runs[-1].append(e)
+                else:
+                    runs.append([e])
+                prev = s.period
+            for run in runs:
+                if len(run) > k:
+                    add("H09", f"กลุ่ม {g} เรียนติดกัน {len(run)} คาบ วัน {day} (คาบ {run[0]['period']}–{run[-1]['period']}) "
+                               f"เกินที่กำหนด {k} คาบ", {"class": g, "periods": len(run), "max": k}, run, day, run[0]["period"])
+
     # other hard rules
     for r in p.rules:
         if not r.hard or r.kind in ("unavailable", "preferred"):

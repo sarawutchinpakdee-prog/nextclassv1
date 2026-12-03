@@ -124,6 +124,8 @@ class Problem:
     fingerprint: str = ""
     data_issues: list[dict[str, Any]] = field(default_factory=list)
     dynamic: list[Any] = field(default_factory=list)   # Phase 3: compiled dynamic constraints (constraints.Compiled)
+    # longest run of back-to-back periods a group may study (SolverConfig.max_consecutive_periods); 0 = no limit
+    max_consecutive_periods: int = 0
 
     # ------------------------------------------------------------- derived
     @property

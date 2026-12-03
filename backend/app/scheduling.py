@@ -55,8 +55,47 @@ def active_constraints(db: Session) -> list[dict[str, Any]]:
 
 def build(db: Session, cfg: SolverConfig, dynamic: list[dict[str, Any]] | None = None) -> Problem:
     """Problem from the database. `dynamic=None` -> the constraints currently active in the database."""
-    return build_problem(load_records(db), cfg.allow_general_in_special_rooms,
-                         dynamic=active_constraints(db) if dynamic is None else dynamic)
+    p = build_problem(load_records(db), cfg.allow_general_in_special_rooms,
+                      dynamic=active_constraints(db) if dynamic is None else dynamic)
+    p.max_consecutive_periods = cfg.max_consecutive_periods
+    return p
+
+
+# ------------------------------------------------------------------------------------------- break times
+BREAK_TYPES = ("lunch", "break")
+
+
+def break_periods(db: Session) -> list[dict[str, Any]]:
+    """Each period with its time and whether it is a break: "break" (every day), "mixed" (some days) or "class"."""
+    by_p: dict[int, list[models.TimeSlot]] = {}
+    for s in db.scalars(select(models.TimeSlot)).all():
+        by_p.setdefault(s.period, []).append(s)
+    out = []
+    for p in sorted(by_p):
+        ss = by_p[p]
+        n = sum(1 for s in ss if s.slot_type in BREAK_TYPES)
+        t = next((s for s in ss if s.slot_type == "class"), ss[0])
+        out.append({"period": p, "start_time": t.start_time, "end_time": t.end_time,
+                    "state": "break" if n == len(ss) else "mixed" if n else "class",
+                    "activity": any(s.slot_type == "activity" for s in ss)})
+    return out
+
+
+def set_breaks(db: Session, changes: dict[int, bool]) -> list[str]:
+    """Turn whole periods (every day) into breaks (True) or back into teaching periods (False).
+
+    A break around midday becomes "lunch", any other "break"; activity slots are left alone. The caller commits.
+    Returns the slot ids that changed.
+    """
+    changed = []
+    for s in db.scalars(select(models.TimeSlot).where(models.TimeSlot.period.in_(list(changes)))).all():
+        if changes[s.period] and s.slot_type == "class":
+            s.slot_type = "lunch" if "11:00" <= s.start_time <= "13:00" else "break"
+            changed.append(s.slot_id)
+        elif not changes[s.period] and s.slot_type in BREAK_TYPES:
+            s.slot_type = "class"
+            changed.append(s.slot_id)
+    return changed
 
 
 def entry_dicts(p: Problem, solver_entries) -> list[dict[str, Any]]:

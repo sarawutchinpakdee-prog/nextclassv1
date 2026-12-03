@@ -34,6 +34,9 @@ class SolverConfig(BaseSettings):
     # modelling options
     allow_general_in_special_rooms: bool = True  # general subjects may use labs/library (penalised by S18)
     max_consecutive_theory: int = Field(3, ge=1, le=10)  # S15 threshold
+    # Hard: a group never studies more than this many back-to-back periods (a break or free period must follow).
+    # Checked again by the Independent Validator under H09. 0 = no limit.
+    max_consecutive_periods: int = Field(0, ge=0, le=12)
     # Phase 3: when re-solving from an existing timetable (warm start), penalise lessons placed in a slot
     # the old timetable did not use, so a small change moves few lessons. 0 = off (Phase 2 behaviour).
     weight_stability: int = Field(0, ge=0, le=100)

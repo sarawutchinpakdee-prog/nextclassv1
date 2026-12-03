@@ -12,12 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..auth import current_user, require_admin
+from ..auth import User, current_user, require_admin
 from ..database import get_db
 from ..engine.config import SOFT_IDS, SOFT_LABELS, SolverConfig
 from ..engine.diagnosis import precheck
 from ..engine.schedule_validator import HARD_LABELS
-from ..scheduling import build, dataset_gate, make_config, revalidate, submit
+from ..proposals import audit
+from ..scheduling import break_periods, build, dataset_gate, make_config, revalidate, set_breaks, submit
 
 router = APIRouter(prefix="/schedules", tags=["scheduling"], dependencies=[Depends(current_user)])
 _admin = [Depends(require_admin)]  # Phase 4: creating/deleting schedules is Admin-only
@@ -32,6 +33,11 @@ class GenerateRequest(BaseModel):
     max_consecutive_theory: int | None = Field(None, ge=1, le=10)
     allow_general_in_special_rooms: bool | None = None
     weights: dict[str, int] | None = Field(None, description="e.g. {\"S12\": 15, \"S18\": 0}")
+    # rest for students: a group studies at most this many back-to-back periods (0 = no limit)
+    max_consecutive_periods: int | None = Field(None, ge=0, le=12)
+    # break times chosen before solving: {period: true = break every day, false = teaching period again}.
+    # Saved to the timeslots data, so the timetable, exports and later checks all show the break.
+    breaks: dict[int, bool] | None = Field(None, max_length=24)
 
 
 class GenerateAccepted(BaseModel):
@@ -95,17 +101,35 @@ def run_precheck(db: Session = Depends(get_db)) -> dict[str, Any]:
             "findings": precheck(p)}
 
 
+@router.get("/breaks")
+def get_breaks(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Periods with their times and break state, and the default rest rule — asked before generating."""
+    return {"periods": break_periods(db), "max_consecutive_periods": SolverConfig().max_consecutive_periods}
+
+
 @router.post("/generate", status_code=status.HTTP_202_ACCEPTED, response_model=GenerateAccepted, dependencies=_admin)
-def generate(req: GenerateRequest | None = None, db: Session = Depends(get_db)):
+def generate(req: GenerateRequest | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
     gate = dataset_gate(db)
     if not gate["ok"]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
             "message": f"Dataset ยังไม่ผ่าน Smart Data Validator ({gate['summary']['errors']} ข้อผิดพลาด) จึงไม่ส่งให้ Solver",
             "errors": [i for i in gate["issues"] if i["severity"] == "error"][:50]})
+    body = req.model_dump() if req else {}
+    breaks = body.pop("breaks", None)
     try:
-        cfg = make_config(req.model_dump() if req else None)
+        cfg = make_config(body or None)
     except Exception as exc:
         raise HTTPException(422, f"ค่า config ไม่ถูกต้อง: {exc}") from exc
+    if breaks:
+        known = {x["period"] for x in break_periods(db)}
+        if unknown := sorted(set(breaks) - known):
+            raise HTTPException(422, f"ไม่มีคาบ {', '.join(map(str, unknown))} ในข้อมูลคาบเวลา")
+        changed = set_breaks(db, breaks)
+        if changed:
+            audit(db, user, "timeslots.breaks", entity_type="timeslots", details={
+                "breaks": sorted(p for p, on in breaks.items() if on), "teaching": sorted(p for p, on in breaks.items() if not on),
+                "slots": changed}, commit=False)
+            db.commit()
     p = build(db, cfg)
     if not p.assignments:
         raise HTTPException(422, "ยังไม่มีข้อมูล teaching_assignments ให้จัดตาราง")

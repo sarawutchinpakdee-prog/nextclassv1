@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import GenerateDialog from "../components/GenerateDialog";
 import { ApiErrorState, ConfirmDialog, EmptyState, Modal, PageSkeleton } from "../components/states";
 import { Card, CardHeader, PageHeader, Toast } from "../components/ui";
 import { api } from "../lib/api";
@@ -25,6 +26,7 @@ export default function HistoryPage() {
   const [busy, setBusy] = useState(false);
   const [gen, setGen] = useState<{ id: number; state: string; message?: string | null } | null>(null);
   const [limit, setLimit] = useState(30);
+  const [askBreaks, setAskBreaks] = useState(false);
 
   const fail = (e: unknown) => setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
 
@@ -48,11 +50,10 @@ export default function HistoryPage() {
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
 
-  async function generate() {
-    try {
-      const r = await api.generate({ time_limit_seconds: limit });
-      setGen({ id: r.schedule_id, state: r.state });
-    } catch (e) { fail(e); }
+  /** Called by the break-time dialog, which asks for break times and the rest rule first. */
+  async function generate(opts: { max_consecutive_periods: number; breaks: Record<number, boolean> }) {
+    const r = await api.generate({ time_limit_seconds: limit, ...opts });
+    setGen({ id: r.schedule_id, state: r.state });
   }
   useEffect(() => {
     if (!gen || !["queued", "running"].includes(gen.state)) return;
@@ -143,10 +144,11 @@ export default function HistoryPage() {
                   {[30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} วินาที</option>)}
                 </select>
               </label>
-              <button className="btn-primary mt-3 w-full" onClick={generate} disabled={running}>
+              <button className="btn-primary mt-3 w-full" onClick={() => setAskBreaks(true)} disabled={running}>
                 {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({gen!.state})</> : <><Play size={16} /> สร้างตาราง</>}
               </button>
-              <p className="mt-2 text-[11px] text-ink-400">ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
+              <p className="mt-2 text-[11px] text-ink-400">ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
+              <GenerateDialog open={askBreaks} onClose={() => setAskBreaks(false)} onStart={generate} />
             </Card>
           )}
           <Card delay={0.08}>

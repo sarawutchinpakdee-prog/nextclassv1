@@ -31,6 +31,7 @@
 | `SOLVER_DIAGNOSIS_TIME_LIMIT_SECONDS` | `10` | เวลาสำหรับหาสาเหตุเมื่อไม่มีคำตอบ |
 | `SOLVER_ALLOW_GENERAL_IN_SPECIAL_ROOMS` | `true` | อนุญาตวิชาทั่วไปใช้ห้องพิเศษ |
 | `SOLVER_MAX_CONSECUTIVE_THEORY` | `3` | เกณฑ์ S15 |
+| `SOLVER_MAX_CONSECUTIVE_PERIODS` | `0` | ค่าเริ่มต้นของ "เรียนติดกันได้สูงสุดกี่คาบ" (hard, ตรวจใน H09) — 0 = ไม่จำกัด · หน้าสร้างตารางเลือกค่าเองได้ทุกครั้ง |
 | `SOLVER_WEIGHT_S11` … `SOLVER_WEIGHT_S20`, `SOLVER_WEIGHT_SC` | ดู `.env.example` | น้ำหนัก Soft Constraint 0–100 |
 | `SOLVER_WEIGHT_STABILITY` | `0` | ค่าปรับเมื่อย้ายคาบจากตารางเดิม (Proposal ใช้ 15) |
 

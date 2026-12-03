@@ -177,3 +177,7 @@ export interface Leave {
 }
 export interface LeaveList { start: string; end: string; today: string; leaves: Leave[]; open: number; conflicts?: number; teachers: Opt[]; periods: number[] }
 export interface SubCandidate { teacher_id: string; teacher_name: string; department: string; score: number; reasons: string[]; day_periods: number; week_substitutions: number; over_weekly_max: boolean }
+
+/** GET /schedules/breaks — "break" = a break on every day, "mixed" = on some days only. */
+export interface BreakPeriod { period: number; start_time: string; end_time: string; state: "break" | "mixed" | "class"; activity: boolean }
+export interface BreakInfo { periods: BreakPeriod[]; max_consecutive_periods: number }

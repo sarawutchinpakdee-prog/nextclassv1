@@ -2,7 +2,7 @@ import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
   ShareCreate, ShareLink, SheetSettings, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
-  ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution,
+  ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution, BreakInfo,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -143,6 +143,8 @@ export const api = {
   historyDetail: (id: number) => request<VersionDetail>(`/history/${id}`),
   compare: (a: number, b: number) => request<CompareData>(`/history/compare?a=${a}&b=${b}`),
   restore: (id: number, note?: string) => request<HistVersion>(`/history/${id}/restore`, json({ confirm: true, note: note || null })),
+  /** Periods with their times and break state, asked before generating. */
+  breaks: () => request<BreakInfo>("/schedules/breaks"),
   generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string }>("/schedules/generate", json(body)),
   runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null }>(`/schedules/${id}/status`),
   // ---- Manual edit (drag & drop / swap)
