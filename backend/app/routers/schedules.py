@@ -282,12 +282,14 @@ def get_diagnostics(run_id: int, db: Session = Depends(get_db)) -> dict[str, Any
 
 
 @router.delete("/{run_id}", dependencies=_admin)
-def delete_run(run_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def delete_run(run_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     run = _run_or_404(db, run_id)
     _done(run)
     used = db.scalar(select(models.ScheduleVersion.version_no).where(models.ScheduleVersion.run_id == run_id))
     if used is not None:  # Phase 4: a run that backs a version is a history snapshot and is never deleted
-        raise HTTPException(status.HTTP_409_CONFLICT, f"ตาราง #{run_id} เป็น Snapshot ของเวอร์ชัน {used} จึงลบไม่ได้ (ประวัติต้องไม่ถูกลบ)")
+        raise HTTPException(status.HTTP_409_CONFLICT, f"ตาราง #{run_id} เป็น Snapshot ของเวอร์ชัน {used} จึงลบตารางนี้ตรง ๆ ไม่ได้ — ให้ลบที่เวอร์ชันนั้นแทน")
     db.delete(run)
+    audit(db, user, "schedule.delete", entity_type="schedule_run", entity_id=run_id,
+          details={"state": run.state, "schedule_status": run.schedule_status}, commit=False)
     db.commit()
     return {"deleted": run_id}

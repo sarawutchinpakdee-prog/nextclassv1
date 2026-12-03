@@ -170,6 +170,8 @@ export const api = {
   historyList: () => request<HistoryData>("/history"),
   historyDetail: (id: number) => request<VersionDetail>(`/history/${id}`),
   compare: (a: number, b: number) => request<CompareData>(`/history/compare?a=${a}&b=${b}`),
+  deleteVersion: (id: number) => request<{ deleted: number; version_no: number; run_deleted: boolean }>(`/history/${id}`, { method: "DELETE" }),
+  deleteRun: (id: number) => request<{ deleted: number }>(`/schedules/${id}`, { method: "DELETE" }),
   restore: (id: number, note?: string) => request<HistVersion>(`/history/${id}/restore`, json({ confirm: true, note: note || null })),
   /** Periods with their times and break state, asked before generating. */
   breaks: () => request<BreakInfo>("/schedules/breaks"),

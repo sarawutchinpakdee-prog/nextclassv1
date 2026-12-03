@@ -336,3 +336,48 @@ def test_thai_sample_pdf_and_xlsx(client, tmp_path):
     x.write_bytes(client.get("/api/export/xlsx", headers=ADMIN).content)
     wb = load_workbook(x)
     assert wb["รายการทั้งหมด"].max_row == t["total"] + 1
+
+
+# ------------------------------------------------------------------ deleting a version / a draft timetable
+def test_delete_version_and_draft_timetable(v1):
+    from app import models
+
+    c, sid1, vid1 = v1
+    sid2 = gen(c, random_seed=7, weights={"S12": 0})
+    v2 = c.post("/api/versions/adopt", json={"run_id": sid2}, headers=ADMIN).json()
+    sid3 = gen(c, random_seed=9)
+    v3 = c.post("/api/versions/adopt", json={"run_id": sid3}, headers=ADMIN).json()
+
+    # only an Admin; the current version stays
+    assert c.delete(f"/api/history/{vid1}", headers=VIEWER).status_code == 403
+    r = c.delete(f"/api/history/{v3['id']}", headers=ADMIN)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "current_version"
+    assert c.delete("/api/history/9999", headers=ADMIN).status_code == 404
+
+    # an active QR link pinned to a version blocks its deletion until the link is revoked
+    link = c.post("/api/share", json={"scope_type": "all", "pin_current_version": False}, headers=ADMIN)
+    assert link.status_code in (200, 201), link.text
+    with SessionLocal() as db:
+        row = db.get(models.ShareLink, link.json()["id"])
+        row.pinned_version_id = v2["id"]
+        db.commit()
+    r = c.delete(f"/api/history/{v2['id']}", headers=ADMIN)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "pinned_by_share_link"
+    assert c.post(f"/api/share/{link.json()['id']}/revoke", headers=ADMIN).status_code == 200
+
+    # deleting the middle version keeps the undo chain (v3's parent becomes v1) and removes its timetable
+    r = c.delete(f"/api/history/{v2['id']}", headers=ADMIN)
+    assert r.status_code == 200 and r.json()["run_deleted"] is True
+    h = c.get("/api/history", headers=VIEWER).json()
+    assert [v["version_no"] for v in h["versions"]] == [3, 1] and h["current_version_id"] == v3["id"]
+    with SessionLocal() as db:
+        assert db.get(models.ScheduleVersion, v3["id"]).parent_version_id == vid1
+        assert db.get(models.ScheduleRun, sid2) is None
+        assert db.scalar(models.AuditLog.__table__.select().where(models.AuditLog.action == "schedule.version_delete")) is not None
+
+    # a finished draft timetable (not in any version) can be deleted; the snapshot of a version cannot
+    draft = gen(c, random_seed=3)
+    assert c.delete(f"/api/schedules/{sid1}", headers=ADMIN).status_code == 409
+    assert c.delete(f"/api/schedules/{draft}", headers=VIEWER).status_code == 403
+    assert c.delete(f"/api/schedules/{draft}", headers=ADMIN).status_code == 200
+    assert all(x["id"] != draft for x in c.get("/api/history", headers=VIEWER).json()["runs"])

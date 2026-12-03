@@ -389,6 +389,39 @@ def history_detail(vid: int, db: Session = Depends(get_db), user: User = Depends
                          "per_day": {d: sum(1 for e in entries if e["day"] == d) for d in lk.days}}}
 
 
+@router.delete("/history/{vid}")
+def delete_version(vid: int, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Delete one saved version (Admin). Not the current one, and not one an active QR link is pinned to.
+    The timetable behind it is deleted too unless another version still uses it. The audit log keeps a record."""
+    v = db.get(models.ScheduleVersion, vid)
+    if v is None:
+        raise HTTPException(404, {"code": "not_found", "message": f"ไม่พบเวอร์ชัน #{vid}"})
+    if v.is_current:
+        raise HTTPException(409, {"code": "current_version",
+                                  "message": f"เวอร์ชัน {v.version_no} เป็นเวอร์ชันปัจจุบัน ลบไม่ได้ — ยืนยันตารางอื่นหรือกู้คืนเวอร์ชันอื่นก่อน"})
+    pinned = [s for s in db.scalars(select(models.ShareLink).where(models.ShareLink.pinned_version_id == vid)).all()
+              if _link_state(s) == "active"]
+    if pinned:
+        raise HTTPException(409, {"code": "pinned_by_share_link",
+                                  "message": f"มีลิงก์ QR ที่ใช้งานอยู่ {len(pinned)} ลิงก์ตรึงเวอร์ชัน {v.version_no} ไว้ — ยกเลิกลิงก์เหล่านั้นก่อน"})
+    # keep the undo chain intact: children of this version now point at its parent
+    for child in db.scalars(select(models.ScheduleVersion).where(models.ScheduleVersion.parent_version_id == vid)).all():
+        child.parent_version_id = v.parent_version_id
+    run_id, version_no = v.run_id, v.version_no
+    db.delete(v)
+    db.flush()
+    run_deleted = False
+    if db.scalar(select(models.ScheduleVersion.id).where(models.ScheduleVersion.run_id == run_id).limit(1)) is None:
+        run = db.get(models.ScheduleRun, run_id)
+        if run is not None and run.state not in ("queued", "running"):
+            db.delete(run)
+            run_deleted = True
+    audit(db, user, "schedule.version_delete", entity_type="schedule_version", entity_id=vid,
+          details={"version_no": version_no, "run_id": run_id, "run_deleted": run_deleted}, commit=False)
+    db.commit()
+    return {"deleted": vid, "version_no": version_no, "run_deleted": run_deleted}
+
+
 class RestoreRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirm: bool = Field(..., description="must be true — the UI asks the admin first")

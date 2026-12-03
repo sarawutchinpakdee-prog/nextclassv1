@@ -1264,6 +1264,23 @@ const en: Record<string, string> = {
   "ละเอียด": "Detailed",
   "ใช้วิธีละเอียด (CP-SAT) เต็มเวลา ได้ตารางสวยกว่าแต่ช้า": "Use the detailed method (CP-SAT) for the full time — a tidier timetable but slower",
   "ใช้เมื่อระบบต้องใช้วิธีละเอียด (CP-SAT) — ค่าเริ่มต้นของปุ่ม “สร้างตาราง” เปลี่ยนเฉพาะครั้งนั้นได้": "Used when the system needs the detailed method (CP-SAT) — default of the “Create timetable” button, changeable for one run",
+  "ลบเวอร์ชัน {0} แล้ว{1}": "Version {0} deleted{1}",
+  "(พร้อมตารางของเวอร์ชันนั้น)": " (with its timetable)",
+  "ลบตาราง #{0} แล้ว": "Timetable #{0} deleted",
+  "ลบเวอร์ชันนี้": "Delete this version",
+  "ลบ": "Delete",
+  "ลบตารางนี้": "Delete this timetable",
+  "ลบเวอร์ชัน {0}?": "Delete version {0}?",
+  "ลบตาราง #{0}?": "Delete timetable #{0}?",
+  "ลบถาวร": "Delete permanently",
+  "ลบเวอร์ชัน": "Delete version",
+  "และ": "and",
+  "ตารางที่อยู่ในเวอร์ชันนี้": "the timetable in this version",
+  "กู้คืนไม่ได้": "cannot be undone",
+  "เวอร์ชันอื่นและเวอร์ชันปัจจุบันไม่ถูกแตะ สาย Undo ยังต่อเนื่อง": "Other versions and the current version are untouched; the Undo chain stays intact",
+  "ถ้ามีลิงก์ QR ที่ใช้งานอยู่ตรึงเวอร์ชันนี้ไว้ ระบบจะไม่ให้ลบ": "If an active QR link is pinned to this version, it cannot be deleted",
+  "การลบถูกบันทึกในบันทึกการใช้งาน": "The deletion is recorded in the audit log",
+  "ลบตารางที่สร้างไว้นี้ (ยังไม่ได้ถูกยืนยันเป็นเวอร์ชัน) ออกจากระบบ กู้คืนไม่ได้ — ตารางปัจจุบันและเวอร์ชันในประวัติไม่ถูกแตะ": "Delete this generated timetable (not yet confirmed as a version) from the system. This cannot be undone — the current timetable and versions in the history are untouched",
 };
 
 export default en;

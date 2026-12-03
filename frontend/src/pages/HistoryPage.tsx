@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowRight, CheckCircle2, CircleX, Eye, GitCompareArrows, History, Loader2, Play, RefreshCw, RotateCcw, Undo2, Wand2,
+  ArrowRight, CheckCircle2, CircleX, Eye, GitCompareArrows, History, Loader2, Play, RefreshCw, RotateCcw, Trash2, Undo2, Wand2,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -21,7 +21,7 @@ export default function HistoryPage() {
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [pick, setPick] = useState<number[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: "restore" | "undo" | "adopt"; v?: HistVersion; runId?: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "restore" | "undo" | "adopt" | "delete_version" | "delete_run"; v?: HistVersion; runId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const fail = (e: unknown) => setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
@@ -36,6 +36,12 @@ export default function HistoryPage() {
       } else if (confirm.kind === "undo") {
         const v = await api.undo();
         setToast({ kind: "success", message: `Undo สำเร็จ: เวอร์ชัน ${v.version_no} คือเนื้อหาก่อนการเปลี่ยนแปลงล่าสุด` });
+      } else if (confirm.kind === "delete_version" && confirm.v) {
+        const r = await api.deleteVersion(confirm.v.id);
+        setToast({ kind: "success", message: `ลบเวอร์ชัน ${r.version_no} แล้ว${r.run_deleted ? " (พร้อมตารางของเวอร์ชันนั้น)" : ""}` });
+      } else if (confirm.kind === "delete_run" && confirm.runId) {
+        await api.deleteRun(confirm.runId);
+        setToast({ kind: "success", message: `ลบตาราง #${confirm.runId} แล้ว` });
       } else if (confirm.kind === "adopt" && confirm.runId) {
         const v = await api.adopt(confirm.runId);
         setToast({ kind: "success", message: `ตาราง #${confirm.runId} เป็นเวอร์ชัน ${v.version_no} แล้ว` });
@@ -98,6 +104,9 @@ export default function HistoryPage() {
                           {perms.restore_version && !v.is_current && (
                             <button className="btn-ghost px-2.5 py-1.5 text-xs text-sage-800" disabled={!v.snapshot_available} onClick={() => setConfirm({ kind: "restore", v })}><RotateCcw size={14} /> Restore</button>
                           )}
+                          {perms.restore_version && !v.is_current && (
+                            <button className="btn-ghost px-2.5 py-1.5 text-xs text-rose-700" onClick={() => setConfirm({ kind: "delete_version", v })} title="ลบเวอร์ชันนี้"><Trash2 size={14} /> ลบ</button>
+                          )}
                         </div>
                       </div>
                     </motion.li>
@@ -131,6 +140,9 @@ export default function HistoryPage() {
                     {perms.generate_schedule && r.schedule_status === "ready" && !r.in_version && (
                       <button className="btn-ghost mt-2 w-full px-2 py-1.5 text-xs" onClick={() => setConfirm({ kind: "adopt", runId: r.id })}>ใช้เป็นตารางปัจจุบัน</button>
                     )}
+                    {perms.generate_schedule && !r.in_version && r.state !== "running" && r.state !== "queued" && (
+                      <button className="btn-ghost mt-2 w-full px-2 py-1.5 text-xs text-rose-700" onClick={() => setConfirm({ kind: "delete_run", runId: r.id })}><Trash2 size={13} /> ลบตารางนี้</button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -144,9 +156,19 @@ export default function HistoryPage() {
         {detail && <DetailBody d={detail} />}
       </Modal>
       <ConfirmDialog open={!!confirm} busy={busy} onClose={() => setConfirm(null)} onConfirm={doConfirm}
-        title={confirm?.kind === "restore" ? `Restore เวอร์ชัน ${confirm.v?.version_no}?` : confirm?.kind === "undo" ? "Undo การเปลี่ยนแปลงล่าสุด?" : `ใช้ตาราง #${confirm?.runId} เป็นตารางปัจจุบัน?`}
-        confirmLabel={confirm?.kind === "restore" ? "ยืนยัน Restore" : confirm?.kind === "undo" ? "ยืนยัน Undo" : "ยืนยัน"}
-        body={confirm?.kind === "restore" ? (
+        danger={confirm?.kind === "delete_version" || confirm?.kind === "delete_run"}
+        title={confirm?.kind === "restore" ? `Restore เวอร์ชัน ${confirm.v?.version_no}?` : confirm?.kind === "undo" ? "Undo การเปลี่ยนแปลงล่าสุด?"
+          : confirm?.kind === "delete_version" ? `ลบเวอร์ชัน ${confirm.v?.version_no}?` : confirm?.kind === "delete_run" ? `ลบตาราง #${confirm.runId}?` : `ใช้ตาราง #${confirm?.runId} เป็นตารางปัจจุบัน?`}
+        confirmLabel={confirm?.kind === "restore" ? "ยืนยัน Restore" : confirm?.kind === "undo" ? "ยืนยัน Undo" : confirm?.kind === "delete_version" || confirm?.kind === "delete_run" ? "ลบถาวร" : "ยืนยัน"}
+        body={confirm?.kind === "delete_version" ? (
+          <ul className="list-disc space-y-1 pl-5">
+            <li>ลบเวอร์ชัน {confirm.v?.version_no} และ <b>ตารางที่อยู่ในเวอร์ชันนี้</b> ออกจากระบบ <b>กู้คืนไม่ได้</b></li>
+            <li>เวอร์ชันอื่นและเวอร์ชันปัจจุบันไม่ถูกแตะ สาย Undo ยังต่อเนื่อง</li>
+            <li>ถ้ามีลิงก์ QR ที่ใช้งานอยู่ตรึงเวอร์ชันนี้ไว้ ระบบจะไม่ให้ลบ</li>
+            <li>การลบถูกบันทึกในบันทึกการใช้งาน</li>
+          </ul>
+        ) : confirm?.kind === "delete_run" ? "ลบตารางที่สร้างไว้นี้ (ยังไม่ได้ถูกยืนยันเป็นเวอร์ชัน) ออกจากระบบ กู้คืนไม่ได้ — ตารางปัจจุบันและเวอร์ชันในประวัติไม่ถูกแตะ"
+        : confirm?.kind === "restore" ? (
           <ul className="list-disc space-y-1 pl-5">
             <li>ระบบจะสร้าง <b>เวอร์ชันใหม่</b> จาก Snapshot ของเวอร์ชัน {confirm.v?.version_no} (คะแนน {confirm.v?.total_score ?? "-"})</li>
             <li>เวอร์ชันเดิมทั้งหมดยังอยู่ครบ ไม่มีการลบประวัติ</li>
