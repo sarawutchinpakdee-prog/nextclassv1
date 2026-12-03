@@ -43,6 +43,8 @@ class SolverPrefs(BaseModel):
     fewer_room_changes: bool = True
     room_fit: bool = True
     short_days: bool = True
+    auto_joint: bool = False                                  # same subject+teacher in several groups -> taught together
+    no_student_gaps: bool = False                             # hard: no free periods between a group's lessons in a day
     ignore_joint_capacity: bool = False                       # joint lessons: do not check that the room holds all groups together
     subject_blocks: bool = False                              # teach each subject in whole blocks of back-to-back periods
     # how timetables are built: heuristic (default) / heuristic + short CP-SAT polish / CP-SAT only (engine/heuristic.py)
@@ -88,6 +90,8 @@ def prefs_overrides(prefs: SolverPrefs) -> dict[str, Any]:
         "method": prefs.method,
         "subject_blocks": prefs.subject_blocks,
         "ignore_joint_capacity": prefs.ignore_joint_capacity,
+        "no_student_gaps": prefs.no_student_gaps,
+        "auto_joint": prefs.auto_joint,
     }
     if prefs.random_seed is not None:
         out["random_seed"] = prefs.random_seed

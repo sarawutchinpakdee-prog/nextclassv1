@@ -101,3 +101,10 @@ def test_ignore_joint_capacity_lets_small_rooms_host_a_joint_lesson():
     assert res.status in ("OPTIMAL", "FEASIBLE")
     e = entry_dicts(p, res.entries)
     assert validate_schedule(p, e).passed     # each group alone (30) fits a 50 seat room
+
+
+def test_auto_joint_links_same_subject_and_teacher():
+    p = build_problem(records(joint=False), auto_joint=True)
+    sets = p.joint_sets()
+    assert len(sets) == 2 and all(len(v) == 2 for v in sets.values())
+    assert not build_problem(records(joint=False)).joint_sets()

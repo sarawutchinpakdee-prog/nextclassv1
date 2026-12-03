@@ -49,6 +49,10 @@ class SolverConfig(BaseSettings):
     subject_blocks: bool = False
     # Joint lessons: do not require a room to hold ALL member groups together (each group alone must still fit).
     ignore_joint_capacity: bool = False
+    # Hard: a group never has a free period between its first and last lesson of a day (lunch is not a free period).
+    no_student_gaps: bool = False
+    # Same subject + same teacher + same hours in several groups are taught together automatically (joint lessons).
+    auto_joint: bool = False
     # Hard: a group never studies more than this many back-to-back periods (a break or free period must follow).
     # Checked again by the Independent Validator under H09. 0 = no limit.
     max_consecutive_periods: int = Field(0, ge=0, le=12)

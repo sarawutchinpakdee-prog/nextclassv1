@@ -85,9 +85,10 @@ def active_constraints(db: Session) -> list[dict[str, Any]]:
 def build(db: Session, cfg: SolverConfig, dynamic: list[dict[str, Any]] | None = None) -> Problem:
     """Problem from the database. `dynamic=None` -> the constraints currently active in the database."""
     p = build_problem(load_records(db), cfg.allow_general_in_special_rooms,
-                      dynamic=active_constraints(db) if dynamic is None else dynamic)
+                      dynamic=active_constraints(db) if dynamic is None else dynamic, auto_joint=cfg.auto_joint)
     p.max_consecutive_periods = cfg.max_consecutive_periods
     p.ignore_joint_capacity = cfg.ignore_joint_capacity
+    p.no_student_gaps = cfg.no_student_gaps
     return p
 
 

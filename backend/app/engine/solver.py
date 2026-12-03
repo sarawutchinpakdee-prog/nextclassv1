@@ -367,6 +367,8 @@ class _Builder:
                 occ, span, load = span_terms(f"g_{g}", al, d)
                 loads.append(load)
                 self.penalties["S12"].append((1, span - load))
+                if cfg.no_student_gaps:
+                    m.Add(span == load)          # no free period between the first and last lesson of the day
                 ex = m.NewIntVar(0, len(occ), f"s20_{g}_{d}")
                 m.Add(ex >= span - target)
                 self.penalties["S20"].append((1, ex))
@@ -619,6 +621,7 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
     p.max_consecutive_periods = cfg.max_consecutive_periods
     p.subject_blocks = cfg.subject_blocks
     p.ignore_joint_capacity = cfg.ignore_joint_capacity
+    p.no_student_gaps = cfg.no_student_gaps
     b = _Builder(p, cfg)
     b.variables()
     b.hard()

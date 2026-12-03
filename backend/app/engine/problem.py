@@ -136,6 +136,8 @@ class Problem:
     subject_blocks: bool = False
     # SolverConfig.ignore_joint_capacity: a joint lesson only needs a room that holds one member group
     ignore_joint_capacity: bool = False
+    # SolverConfig.no_student_gaps (the heuristic does not enforce it and falls back to CP-SAT)
+    no_student_gaps: bool = False
 
     # ------------------------------------------------------------- derived
     @property
@@ -367,7 +369,7 @@ class Problem:
 
 # ----------------------------------------------------------------- builder
 def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_special_rooms: bool = True,
-                  dynamic: list[Any] | None = None) -> Problem:
+                  dynamic: list[Any] | None = None, auto_joint: bool = False) -> Problem:
     """Create a Problem from plain dataset rows (as stored in the database).
 
     `dynamic` (Phase 3): constraint instances (dicts / ConstraintInstance) validated through the
@@ -395,6 +397,8 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
         base = Assignment(a["assignment_id"], a["teacher_id"], a["subject_id"], a["class_id"], int(a["periods_per_week"]),
                           tuple(cands) if len(cands) > 1 else (), joint=str(a.get("joint_key") or "").strip())
         assignments.extend(_split_practice(base, a.get("practice_periods"), all_ids))
+    if auto_joint:
+        _auto_joint(assignments)
     _link_joint(assignments, groups, issues)
     slot_ids = {s.id for s in slots}
     rules: list[Rule] = []
@@ -424,6 +428,19 @@ def build_problem(records: dict[str, list[dict[str, Any]]], allow_general_in_spe
         attach(p, dynamic)
     _lock_restricted_teachers(p)
     return p
+
+
+def _auto_joint(assignments: list[Assignment]) -> None:
+    """Same subject + same teacher + same hours in several groups -> taught together (auto joint lessons), like a real
+    timetable where one teacher teaches the same subject to classes 1 and 2 in one go. Explicit joint_key wins."""
+    by: dict[tuple, list[int]] = defaultdict(list)
+    for i, a in enumerate(assignments):
+        if not a.joint and not a.flexible:
+            by[(a.subject_id, a.teacher_id, a.periods, a.kind)].append(i)
+    for (sub, tea, _per, _kind), idx in by.items():
+        if len(idx) >= 2 and len({assignments[i].group_id for i in idx}) == len(idx):
+            for i in idx:
+                assignments[i] = dataclasses.replace(assignments[i], joint=f"auto-{sub}-{tea}")
 
 
 def _link_joint(assignments: list[Assignment], groups: dict[str, Group], issues: list[dict[str, Any]]) -> None:
