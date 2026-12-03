@@ -292,7 +292,11 @@ def test_teacher_and_student_see_only_their_timetable(client, anon):
     assert not any(e["class_id"] == "B" for e in tt["entries"])
     # filters cannot widen the scope
     assert anon.get("/api/timetable?group=B", headers=t3).json()["entries"] == []
-    assert anon.get("/api/timetable?teacher=T1", headers=t3).json()["entries"] == [e for e in tt["entries"] if e["teacher_id"] == "T1"]
+    # a teacher never picks another teacher's timetable (class timetables of their groups stay visible)
+    r = anon.get("/api/timetable?teacher=T1", headers=t3)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "own_teacher_only"
+    assert [t["id"] for t in tt["options"]["teachers"]] == ["T3"]
+    assert anon.get("/api/timetable?teacher=T3", headers=t3).status_code == 200
 
     st = anon.get("/api/timetable", headers=sb).json()
     assert st["scope"] == {"type": "group", "id": "B", "name": "Class B", "found": True, "related_groups": []}
@@ -317,6 +321,48 @@ def test_teacher_and_student_see_only_their_timetable(client, anon):
     link = anon.post("/api/share", json={"scope_type": "group", "scope_id": "A"}, headers=bearer(tok)).json()
     pub = anon.get(f"/api/public/{link['token']}")
     assert pub.status_code == 200 and all(e["class_id"] == "A" for e in pub.json()["entries"])
+
+
+@pytest.mark.integration
+@pytest.mark.solver
+def test_teacher_and_student_export_only_their_own_timetable(client, anon):
+    tok = make_admin(client, anon)
+    load(related_dataset())
+    schedule(anon, bearer(tok))
+
+    def account(username, **body):
+        r = anon.post("/api/users", json={"username": username, "display_name": username, **body}, headers=bearer(tok)).json()
+        t = login(anon, username, r["temporary_password"])["access_token"]
+        return anon.post("/api/auth/change-password", json={"current_password": r["temporary_password"], "new_password": STRONG},
+                         headers=bearer(t)).json()["access_token"]
+
+    def csv_rows(r):
+        import csv
+        import io
+        return list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
+
+    t3 = bearer(account("teacher3", role="teacher", teacher_id="T3"))
+    sb = bearer(account("student.b", role="student", class_id="B"))
+    all_t3 = [e for e in anon.get("/api/timetable", headers=bearer(tok)).json()["entries"] if e["teacher_id"] == "T3"]
+    # teacher: "my timetable" = own teaching timetable only (not the class timetable, not other teachers)
+    for view in ("full", "teacher"):
+        r = anon.get(f"/api/export/csv?view={view}", headers=t3)
+        assert r.status_code == 200 and int(r.headers["X-Export-Rows"]) == len(all_t3), view
+        rows = csv_rows(r)
+        assert rows and len(rows) == len(all_t3)
+        assert "next-class-teacher-T3-" in r.headers["content-disposition"]
+        assert anon.get(f"/api/export/pdf?view={view}", headers=t3).status_code == 200
+    # ... plus the class timetables of the groups they teach
+    r = anon.get("/api/export/csv?view=group", headers=t3)
+    assert r.status_code == 200 and int(r.headers["X-Export-Rows"]) > len(all_t3)
+    assert anon.get("/api/export/csv?view=room", headers=t3).status_code == 403
+    assert anon.get("/api/export/pdf?view=full&teacher=T1", headers=t3).status_code == 403
+    # student: only the own group's timetable
+    for view in ("full", "group"):
+        r = anon.get(f"/api/export/pdf?view={view}", headers=sb)
+        assert r.status_code == 200 and "next-class-group-B-" in r.headers["content-disposition"], view
+    for view in ("teacher", "room"):
+        assert anon.get(f"/api/export/csv?view={view}", headers=sb).status_code == 403, view
 
 
 @pytest.mark.integration

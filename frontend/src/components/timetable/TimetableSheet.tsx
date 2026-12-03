@@ -1,5 +1,5 @@
 import { ImagePlus, Loader2, RotateCcw, Settings2, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../../lib/meta";
 import { BREAK_TH, DAY_FULL_TH, RELATION_STYLE, sheetLines, type Perspective, type Relation } from "../../lib/timetable";
 import type { Entry, SheetInfo, SheetSettings, Slot } from "../../lib/types4";
@@ -11,6 +11,50 @@ import type { Entry, SheetInfo, SheetSettings, Slot } from "../../lib/types4";
 
 const DEFAULT_SETTINGS: SheetSettings = { school_name: "", term: "", logo: "", assembly_label: "กิจกรรมหน้าเสาธง", assembly_time: "" };
 const dayLabel = (d: string) => `วัน${DAY_FULL_TH[d] ?? d}`;
+
+// ----------------------------------------------------------------------------- drag to resize columns / rows
+/** Column widths ("day" = the day-name column, "p<n>" = period n) and row heights (day code), in px.
+ *  Kept per browser only (a viewing preference, not shared data). */
+interface SheetSizes { cols: Record<string, number>; rows: Record<string, number> }
+const SIZE_KEY = "nextclass.sheetSizes";
+const MIN_COL = 48, MIN_ROW = 40, DEFAULT_ROW = 68;
+function loadSizes(): SheetSizes {
+  try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null"); if (v && typeof v === "object") return { cols: v.cols ?? {}, rows: v.rows ?? {} }; } catch { /* ignore */ }
+  return { cols: {}, rows: {} };
+}
+function useSheetSizes() {
+  const [sizes, setSizes] = useState<SheetSizes>(loadSizes);
+  useEffect(() => { try { localStorage.setItem(SIZE_KEY, JSON.stringify(sizes)); } catch { /* ignore */ } }, [sizes]);
+  /** Start dragging: `axis` x = column width, y = row height; `start` = the current size in px. */
+  const drag = useCallback((ev: React.PointerEvent, kind: "cols" | "rows", key: string, start: number, before?: () => Record<string, number>) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const origin = kind === "cols" ? ev.clientX : ev.clientY;
+    const base = before?.();     // freeze every column at its current width the first time one is resized
+    const move = (e: PointerEvent) => {
+      const delta = (kind === "cols" ? e.clientX : e.clientY) - origin;
+      const v = Math.max(kind === "cols" ? MIN_COL : MIN_ROW, Math.round(start + delta));
+      setSizes((s) => ({ ...s, [kind]: { ...(base ?? {}), ...s[kind], [key]: v } }));
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.style.cursor = ""; };
+    document.body.style.cursor = kind === "cols" ? "col-resize" : "row-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }, []);
+  const resetOne = useCallback((kind: "cols" | "rows", key: string) =>
+    setSizes((s) => { const n = { ...s[kind] }; delete n[key]; return { ...s, [kind]: kind === "cols" ? {} : n }; }), []);
+  const reset = useCallback(() => setSizes({ cols: {}, rows: {} }), []);
+  return { sizes, drag, resetOne, reset, custom: Object.keys(sizes.cols).length + Object.keys(sizes.rows).length > 0 };
+}
+
+function ResizeHandle({ axis, label, onPointerDown, onReset }: { axis: "x" | "y"; label: string; onPointerDown: (e: React.PointerEvent) => void; onReset: () => void }) {
+  return (
+    <span role="separator" aria-orientation={axis === "x" ? "vertical" : "horizontal"} aria-label={label} title={`${label} (ดับเบิลคลิกเพื่อคืนค่าเดิม)`}
+      onPointerDown={onPointerDown} onDoubleClick={onReset}
+      className={cn("absolute z-[1] touch-none select-none opacity-0 transition hover:bg-sage-400/60 hover:opacity-100 print:hidden",
+        axis === "x" ? "-right-[3px] top-0 h-full w-[6px] cursor-col-resize" : "-bottom-[3px] left-0 h-[6px] w-full cursor-row-resize")} />
+  );
+}
 
 export interface SheetOwner { id: string; name: string; persp: Perspective }
 
@@ -36,6 +80,16 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
   const [settings, setSettings] = useState<SheetSettings>({ ...DEFAULT_SETTINGS, ...sheet?.settings });
   useEffect(() => { setSettings({ ...DEFAULT_SETTINGS, ...sheet?.settings }); }, [sheet?.settings]);
   const [editing, setEditing] = useState(false);
+  const { sizes, drag, resetOne, reset: resetSizes, custom } = useSheetSizes();
+  const headRow = useRef<HTMLTableRowElement>(null);
+  /** The current width of every resizable column, read from the header row (so the first drag starts from what is on screen). */
+  const measure = useCallback(() => {
+    const out: Record<string, number> = {};
+    headRow.current?.querySelectorAll<HTMLElement>("th[data-col]").forEach((th) => { out[th.dataset.col as string] = Math.round(th.getBoundingClientRect().width); });
+    return out;
+  }, []);
+  const colW = (key: string) => sizes.cols[key];
+  const rowH = (d: string) => sizes.rows[d] ?? DEFAULT_ROW;
 
   const slotMeta = useMemo(() => {
     const m = new Map<string, Slot>();
@@ -126,16 +180,26 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
 
   const assembly = settings.assembly_time.trim();
   const bd = "border border-ink-300";
+  // once a column was dragged, every column has a fixed px width and the table is exactly as wide as their sum
+  const ASSEMBLY_W = 76;
+  const fixedCols = Object.keys(sizes.cols).length > 0;
+  const tableW = fixedCols
+    ? (colW("day") ?? 84) + (assembly ? ASSEMBLY_W : 0) + periods.reduce((a, p) => a + (colW(`p${p}`) ?? 120), 0)
+    : undefined;
 
   return (
     <div className="ttsheet rounded-2xl bg-white/90 p-2 text-ink-900 sm:p-3 print:rounded-none print:bg-white print:p-0" data-sheet>
-      {onSaveSettings && (
-        <div className="mb-2 flex justify-end print:hidden">
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-2 print:hidden">
+        <span className="mr-auto text-[11px] text-ink-400">ลากขอบหัวคอลัมน์หรือขอบล่างชื่อวันเพื่อปรับขนาดตาราง</span>
+        {custom && (
+          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={resetSizes}><RotateCcw size={14} /> คืนขนาดตาราง</button>
+        )}
+        {onSaveSettings && (
           <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setEditing((x) => !x)} aria-expanded={editing}>
             <Settings2 size={14} /> ตั้งค่าหัวตาราง
           </button>
-        </div>
-      )}
+        )}
+      </div>
       {editing && onSaveSettings && (
         <SettingsForm value={settings} onClose={() => setEditing(false)}
           onSave={async (v) => { const s = await onSaveSettings(v); setSettings({ ...DEFAULT_SETTINGS, ...s }); setEditing(false); }} />
@@ -198,17 +262,26 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
           </div>
 
           {/* grid: days x periods */}
-          <table className="mt-2 w-full table-fixed border-collapse text-[11px]" aria-label="ตารางเรียนรายสัปดาห์">
+          <table className={cn("mt-2 table-fixed border-collapse text-[11px]", !fixedCols && "w-full", "print:!w-full")} style={tableW ? { width: tableW } : undefined}
+            aria-label="ตารางเรียนรายสัปดาห์">
             <colgroup>
-              <col className="w-[84px]" />
-              {assembly && <col className="w-[76px]" />}
-              {periods.map((p) => <col key={p} />)}
+              <col className={colW("day") ? undefined : "w-[84px]"} style={colW("day") ? { width: colW("day") } : undefined} />
+              {assembly && <col style={{ width: ASSEMBLY_W }} />}
+              {periods.map((p) => <col key={p} style={colW(`p${p}`) ? { width: colW(`p${p}`) } : undefined} />)}
             </colgroup>
             <thead>
-              <tr>
-                <th className={cn(bd, "py-2 font-bold")}>เวลา</th>
+              <tr ref={headRow}>
+                <th data-col="day" className={cn(bd, "relative py-2 font-bold")}>เวลา
+                  <ResizeHandle axis="x" label="ปรับความกว้างคอลัมน์วัน" onReset={() => resetOne("cols", "day")}
+                    onPointerDown={(e) => { const m = measure(); drag(e, "cols", "day", colW("day") ?? m.day ?? 84, () => m); }} />
+                </th>
                 {assembly && <th className={cn(bd, "px-0.5 py-2 font-semibold tabular-nums")} data-no-i18n>{assembly.replace(/\s*-\s*/, " - ")}</th>}
-                {periods.map((p) => <th key={p} className={cn(bd, "px-0.5 py-2 font-semibold tabular-nums")}>{periodTime(p)}</th>)}
+                {periods.map((p) => (
+                  <th key={p} data-col={`p${p}`} className={cn(bd, "relative px-0.5 py-2 font-semibold tabular-nums")}>{periodTime(p)}
+                    <ResizeHandle axis="x" label={`ปรับความกว้างคาบ ${p}`} onReset={() => resetOne("cols", `p${p}`)}
+                      onPointerDown={(e) => { const m = measure(); drag(e, "cols", `p${p}`, colW(`p${p}`) ?? m[`p${p}`] ?? 120, () => m); }} />
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -223,7 +296,10 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
               </tr>
               {days.map((d, di) => (
                 <tr key={d}>
-                  <th className={cn(bd, "h-[68px] px-1 text-xs font-bold")}>{dayLabel(d)}</th>
+                  <th className={cn(bd, "relative px-1 text-xs font-bold")} style={{ height: rowH(d) }}>{dayLabel(d)}
+                    <ResizeHandle axis="y" label={`ปรับความสูงแถว${dayLabel(d)}`} onReset={() => resetOne("rows", d)}
+                      onPointerDown={(e) => drag(e, "rows", d, rowH(d))} />
+                  </th>
                   {runs(d).map(({ i, span, es }) => {
                     const p = periods[i];
                     const cb = colBreak.get(p);
@@ -245,7 +321,7 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
                     }
                     return (
                       <td key={p} colSpan={span} className={cn(bd, "p-0 align-middle")}>
-                        <div className={cn("flex h-full min-h-[66px] flex-col", es.length > 1 && "divide-y divide-ink-200")}>
+                        <div className={cn("flex h-full flex-col", es.length > 1 && "divide-y divide-ink-200")} style={{ minHeight: rowH(d) - 2 }}>
                           {es.map((e) => <SheetCell key={e.id} e={e} persp={owner.persp} color={colorOf(e.subject_id)} rel={rel?.get(e.id)}
                             dim={!!rel && !rel.has(e.id)} mark={marks?.[e.id]} onPick={onPick} onOpen={onOpen} />)}
                         </div>

@@ -128,7 +128,8 @@ def personal_chat(db: Session, user: User, text: str, conversation_id: str | Non
     run = current_run(db)
     lk = load_lookups(db)
     entries, scope = personal_scope(user, db, enrich(run, lk)) if run is not None else ([], None)
-    in_scope_teachers = {e["teacher_id"] for e in entries} | ({user.teacher_id} if teacher and user.teacher_id else set())
+    # a teacher may ask about their own timetable and their groups' class timetables, never about another teacher
+    in_scope_teachers = ({user.teacher_id} if user.teacher_id else set()) if teacher else {e["teacher_id"] for e in entries}
     in_scope_groups = {e["class_id"] for e in entries} | set((scope or {}).get("related_groups", []))
     if user.class_id:
         in_scope_groups.add(user.class_id)

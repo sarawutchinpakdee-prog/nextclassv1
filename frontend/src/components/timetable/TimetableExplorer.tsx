@@ -42,6 +42,12 @@ interface Props {
   viewer?: { id: string; name: string } | null;
   /** Admin only: save the timetable sheet header (school name, term, logo...). */
   onSheetSettings?: (v: Partial<SheetSettings>) => Promise<SheetSettings>;
+  /** Perspectives offered (default: all). A teacher account gets only "teacher" (own) and "group" (classes taught). */
+  perspectives?: Perspective[];
+  /** A perspective pinned to one entity, e.g. { teacher: "T3" }: other teachers cannot be picked. */
+  fixedEntities?: Partial<Record<Perspective, string>>;
+  /** Choices in the Export dialog (default: all views, or "this timetable" when the perspective is locked). */
+  exportViews?: [ExportView, string][];
 }
 
 const PERSP_ICON = { group: GraduationCap, teacher: Users, room: DoorOpen, subject: BookOpen };
@@ -83,11 +89,13 @@ function useHighlight(entries: Entry[]) {
 }
 
 export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor, marks,
-  defaultPerspective, defaultEntity, viewer, onSheetSettings }: Props) {
+  defaultPerspective, defaultEntity, viewer, onSheetSettings, perspectives, fixedEntities, exportViews }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
   const [persp, setPersp] = useState<Perspective>(lockedPerspective ?? defaultPerspective ?? "group");
-  const [entity, setEntity] = useState<string>(defaultEntity ?? "");
+  const [pickedEntity, setEntity] = useState<string>(defaultEntity ?? "");
+  const fixedEntity = fixedEntities?.[persp];
+  const entity = fixedEntity ?? pickedEntity;
   // the week view opens on one group/teacher/room (shown as a timetable sheet); "ทั้งหมด" is still selectable
   const [autoEntity, setAutoEntity] = useState(!defaultEntity);
   const [day, setDay] = useState<string>(() => data.days[Math.max(0, Math.min(new Date().getDay() - 1, data.days.length - 1))] ?? data.days[0] ?? "MON");
@@ -106,9 +114,9 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   const P = PERSPECTIVE[persp];
   const entities = useMemo(() => {
     const m = new Map<string, string>();
-    for (const e of filtered) m.set(e[P.idKey] as string, e[P.nameKey] as string);
+    for (const e of filtered) if (!fixedEntity || e[P.idKey] === fixedEntity) m.set(e[P.idKey] as string, e[P.nameKey] as string);
     return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "th"));
-  }, [filtered, P]);
+  }, [filtered, P, fixedEntity]);
   useEffect(() => { if (entity && entities.length && !entities.some((x) => x.id === entity)) setEntity(""); }, [entities, entity]);
   useEffect(() => {
     if (autoEntity && !entity && layout === "week" && !lockedPerspective && entities.length > 1) { setEntity(entities[0].id); setAutoEntity(false); }
@@ -332,7 +340,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
               { value: "week", label: "รายสัปดาห์", icon: CalendarRange }, { value: "day", label: "รายวัน", icon: CalendarDays },
               { value: "list", label: "รายการ", icon: List }]} />
             {!lockedPerspective && (
-              <Segmented value={persp} onChange={(v) => { setPersp(v); setEntity(""); setAutoEntity(true); }} options={(Object.keys(PERSPECTIVE) as Perspective[]).map((k) => ({ value: k, label: PERSPECTIVE[k].label, icon: PERSP_ICON[k] }))} />
+              <Segmented value={persp} onChange={(v) => { setPersp(v); setEntity(""); setAutoEntity(true); }} options={(perspectives ?? (Object.keys(PERSPECTIVE) as Perspective[])).map((k) => ({ value: k, label: PERSPECTIVE[k].label, icon: PERSP_ICON[k] }))} />
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -361,8 +369,8 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
           {!lockedPerspective && (
             <label className="flex items-center gap-2 rounded-xl border border-sage-100 bg-white/70 px-3 py-1.5 text-sm">
               <PIcon size={15} className="text-sage-600" />
-              <select value={entity} onChange={(e) => { setEntity(e.target.value); setAutoEntity(false); }} className="max-w-[220px] bg-transparent font-semibold text-ink-700 outline-none" aria-label={`เลือก${P.label}`}>
-                <option value="">{`${P.label}ทั้งหมด (${entities.length})`}</option>
+              <select value={entity} onChange={(e) => { setEntity(e.target.value); setAutoEntity(false); }} disabled={!!fixedEntity} className="max-w-[220px] bg-transparent font-semibold text-ink-700 outline-none" aria-label={`เลือก${P.label}`}>
+                {!fixedEntity && <option value="">{`${P.label}ทั้งหมด (${entities.length})`}</option>}
                 {entities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             </label>
@@ -430,14 +438,14 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
       </Drawer>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? detail.subject_name : ""}>
-        {detail && <EntryDetail e={detail} all={data.entries} onFilter={(k, id) => { onFilters({ ...filters, [k]: [id] }); setDetail(null); }} canFilter={!lockedPerspective}
+        {detail && <EntryDetail e={detail} all={data.entries} onFilter={(k, id) => { onFilters({ ...filters, [k]: [id] }); setDetail(null); }} canFilter={!lockedPerspective} onlyTeacher={fixedEntities?.teacher}
           color={colorOf(detail.subject_id)} onSaveColor={saveColor} />}
       </Modal>
 
       <Modal open={exportOpen} onClose={() => setExportOpen(false)} title="Export ตารางเรียน">
         <p className="mb-3 text-sm text-ink-500">ไฟล์จะใช้ข้อมูลจริงและตรงกับตัวกรองที่เลือกอยู่ ({filtered.length} คาบ{nActive ? `, ตัวกรอง ${nActive} รายการ` : ""})</p>
         <div className="space-y-3">
-          {(lockedPerspective ? [["full", "ตารางนี้"]] : [["full", "ตารางทั้งหมด"], ["group", "รายกลุ่มเรียน"], ["teacher", "รายครู"], ["room", "รายห้อง"]]).map(([v, label]) => (
+          {(exportViews ?? (lockedPerspective ? [["full", "ตารางนี้"]] : [["full", "ตารางทั้งหมด"], ["group", "รายกลุ่มเรียน"], ["teacher", "รายครู"], ["room", "รายห้อง"]])).map(([v, label]) => (
             <div key={v} className="flex flex-col gap-2 rounded-2xl border border-sage-100 bg-white/60 p-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-sm font-semibold text-ink-700">{label}</span>
               <div className="flex gap-2">
@@ -463,8 +471,8 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   );
 }
 
-function EntryDetail({ e, all, onFilter, canFilter, color, onSaveColor }: {
-  e: Entry; all: Entry[]; onFilter: (k: keyof FilterState, id: string) => void; canFilter: boolean; color: string;
+function EntryDetail({ e, all, onFilter, canFilter, onlyTeacher, color, onSaveColor }: {
+  e: Entry; all: Entry[]; onFilter: (k: keyof FilterState, id: string) => void; canFilter: boolean; onlyTeacher?: string; color: string;
   onSaveColor?: (id: string, c: string | null) => Promise<void>;
 }) {
   const c = relationCounts(all, e);
@@ -487,7 +495,7 @@ function EntryDetail({ e, all, onFilter, canFilter, color, onSaveColor }: {
           <div key={k} className="flex items-center gap-3 px-3 py-2.5">
             <dt className="w-20 shrink-0 text-xs font-semibold text-ink-400">{k}</dt>
             <dd className="min-w-0 flex-1 font-semibold text-ink-900">{v}<div className="text-[11px] font-normal text-ink-400">อีก {n} คาบในตารางนี้</div></dd>
-            {canFilter && fk && <button className="shrink-0 rounded-xl px-2 py-1 text-xs font-semibold text-sage-700 hover:bg-sage-50" onClick={() => onFilter(fk, id)}>ดูเฉพาะ</button>}
+            {canFilter && fk && !(fk === "teachers" && onlyTeacher && id !== onlyTeacher) && <button className="shrink-0 rounded-xl px-2 py-1 text-xs font-semibold text-sage-700 hover:bg-sage-50" onClick={() => onFilter(fk, id)}>ดูเฉพาะ</button>}
           </div>
         ))}
       </dl>

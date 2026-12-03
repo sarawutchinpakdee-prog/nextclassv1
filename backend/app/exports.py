@@ -572,7 +572,7 @@ def to_pdf(entries: list[dict[str, Any]], view: View, lk: Lookups, meta: dict[st
 
         # ---- footer
         font(7.5, color=MUTED)
-        put(M, H - 7, UW - 75, 5, f"ตารางเรียน{label}: {g['name']} · Next Class · {ver} · {len(es_all)} คาบ · "
+        put(M, H - 7, UW - 75, 5, f"{'ตารางสอน' if grid_view == 'teacher' else 'ตารางเรียน'}{label}: {g['name']} · Next Class · {ver} · {len(es_all)} คาบ · "
                                   f"ตัวกรอง: {meta.get('filters', 'ทั้งหมด')} · พิมพ์เมื่อ {stamp}")
         put(W - M - 75, H - 7, 75, 5, f"หน้า {pdf.page_no()} · สร้างจากตารางที่ผ่าน Independent Validation", "R")
     return bytes(pdf.output())

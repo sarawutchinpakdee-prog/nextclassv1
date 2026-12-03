@@ -177,6 +177,28 @@ def personal_scope(user: User, db: Session, entries: list[dict[str, Any]]) -> tu
     return entries, None
 
 
+def _own_teacher_only(user: User, f: Filters) -> None:
+    """A teacher sees the class timetables of their groups, but never picks another teacher's timetable."""
+    if user.role == "teacher" and any(t != user.teacher_id for t in f.teachers):
+        raise HTTPException(403, {"code": "own_teacher_only", "message": "ครูดูได้เฉพาะตารางสอนของตนเอง (ตารางของห้องที่สอนดูได้ที่มุมมองกลุ่มเรียน)"})
+
+
+def _personal_export(user: User, view: str, entries: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], str | None]:
+    """What a teacher / student account may export: their own timetable only (+ a teacher's class timetables).
+    Returns (view, entries, scope for the file name). Staff exports are unchanged."""
+    if user.role == "student":
+        if view not in ("full", "group"):
+            raise HTTPException(403, {"code": "own_timetable_only", "message": "นักเรียน Export ได้เฉพาะตารางเรียนของกลุ่มตนเอง"})
+        return "group", entries, user.class_id
+    if user.role == "teacher":
+        if view in ("full", "teacher"):     # "my timetable" = the teacher's own teaching timetable
+            return "teacher", [e for e in entries if e["teacher_id"] == user.teacher_id], user.teacher_id
+        if view == "group":                 # the class timetables of the groups this teacher teaches / is homeroom of
+            return "group", entries, None
+        raise HTTPException(403, {"code": "own_timetable_only", "message": "ครู Export ได้เฉพาะตารางสอนของตนเองและตารางของห้องที่สอน"})
+    return view, entries, None
+
+
 def _personal_run_guard(user: User, run_id: int | None, version_id: int | None) -> None:
     if not user.is_staff and (run_id is not None or version_id is not None):
         raise HTTPException(403, {"code": "forbidden_role", "message": "บัญชีครู/นักเรียนดูได้เฉพาะตารางปัจจุบัน"})
@@ -186,10 +208,14 @@ def _personal_run_guard(user: User, run_id: int | None, version_id: int | None) 
 def timetable(run_id: int | None = None, version_id: int | None = None, f: Filters = Depends(filter_params),
               db: Session = Depends(get_db), user: User = Depends(current_account)) -> dict[str, Any]:
     _personal_run_guard(user, run_id, version_id)
+    _own_teacher_only(user, f)
     run, v = resolve_run(db, run_id, version_id)
     lk = load_lookups(db)
     all_entries, scope = personal_scope(user, db, enrich(run, lk))
     entries = apply_filters(all_entries, f)
+    opts = options(all_entries)
+    if user.role == "teacher":   # other teachers are not offered as a filter / perspective
+        opts["teachers"] = [t for t in opts["teachers"] if t["id"] == user.teacher_id]
     # substitute teaching in the next 14 days, shown on top of the weekly timetable (current timetable only)
     subst = []
     if v is None or v.is_current:
@@ -198,7 +224,7 @@ def timetable(run_id: int | None = None, version_id: int | None = None, f: Filte
         t0 = today()
         subst = [sub_dict(s, lk) for s in visible(db, user, t0, t0 + timedelta(days=13))]
     return {**version_info(v, run), "entries": entries, "total": len(all_entries), "filtered": f.active,
-            "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": options(all_entries), "scope": scope,
+            "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": opts, "scope": scope,
             "subject_colors": color_map(db)["colors"], "substitutions": subst, "sheet": sheet_info(db, lk, all_entries)}
 
 
@@ -426,11 +452,14 @@ def export(fmt: Literal["csv", "xlsx", "pdf"], view: Literal["full", "group", "t
     """Export the schedule exactly as filtered in the UI (same filter parameters as /timetable)."""
     require_export(fmt, user)
     _personal_run_guard(user, run_id, version_id)
+    _own_teacher_only(user, f)
     run, v = resolve_run(db, run_id, version_id)
     lk = load_lookups(db)
     entries = apply_filters(personal_scope(user, db, enrich(run, lk))[0], f)
     meta = {**version_info(v, run), "filters": f.describe()}
     scope = (f.groups or f.teachers or f.rooms or [None])[0] if len(f.groups or f.teachers or f.rooms or []) == 1 else None
+    view, entries, own = _personal_export(user, view, entries)
+    scope = own or scope
     return _export(fmt, view, entries, lk, meta, scope, db)
 
 

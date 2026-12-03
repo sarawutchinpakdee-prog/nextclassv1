@@ -77,6 +77,10 @@ def test_teacher_sees_own_teaching_and_own_groups_only(people):
         r = ask(people, "t3", msg)
         assert r["status"] == "rejected" and r["error"]["code"] == "not_own_data", msg
         assert "Class B" not in json.dumps(r.get("analysis") or {}, ensure_ascii=False)
+    # another teacher's timetable is refused even when that teacher teaches one of T3's groups
+    other = next(row["teacher_id"] for row in g["analysis"]["rows"] if row["teacher_id"] != "T3")
+    r = ask(people, "t3", f"ครู {other} สอนคาบไหนบ้าง")
+    assert r["status"] == "rejected" and r["error"]["code"] == "not_own_data"
 
 
 @pytest.mark.integration

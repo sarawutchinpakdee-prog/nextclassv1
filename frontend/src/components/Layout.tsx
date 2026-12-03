@@ -96,7 +96,8 @@ export default function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Top bar */}
-      <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
+      {/* z-[35]: above the timetable toolbar (z-30) so the user menu / logout panel is never covered; below drawers and modals (z-40+) */}
+      <header className="sticky top-0 z-[35] px-4 pt-4 sm:px-6 md:px-8 print:hidden">
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
           <div className="md:hidden"><Logo compact /></div>
           <div className="hidden min-w-0 truncate text-sm text-ink-500 md:block">
@@ -165,7 +166,8 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
   return (
     <NongTimeProvider>
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
+      {/* z-[35]: above the timetable toolbar (z-30) so the user menu / logout panel is never covered; below drawers and modals (z-40+) */}
+      <header className="sticky top-0 z-[35] px-4 pt-4 sm:px-6 md:px-8 print:hidden">
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
           <Logo compact />
           <nav className="flex items-center gap-1 text-sm font-semibold" aria-label="เมนูหลัก">

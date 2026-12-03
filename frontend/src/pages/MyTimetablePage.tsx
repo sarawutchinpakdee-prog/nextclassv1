@@ -38,6 +38,9 @@ export default function MyTimetablePage({ me }: { me: Me }) {
         <TimetableExplorer data={data} filters={filters} onFilters={setFilters} lockedPerspective={teacher ? undefined : "group"}
           defaultPerspective={teacher ? "teacher" : undefined} defaultEntity={teacher ? scope?.id ?? undefined : undefined}
           viewer={me.role === "student" ? { id: me.username ?? "-", name: me.user } : null}
+          perspectives={teacher ? ["teacher", "group"] : undefined}
+          fixedEntities={teacher && scope?.id ? { teacher: scope.id } : undefined}
+          exportViews={teacher ? [["teacher", "ตารางสอนของฉัน"], ["group", "ตารางของห้องที่สอน"]] : [["group", "ตารางเรียนของฉัน"]]}
           exportFormats={me.permissions.export_formats as ExportFormat[]} onExport={onExport} marks={substitutionMarks(data.substitutions)} />
       )}
       {data && <SubstitutionList subs={data.substitutions} teacherId={teacher ? scope?.id : null} />}
