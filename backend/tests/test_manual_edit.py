@@ -117,3 +117,22 @@ def test_viewer_cannot_edit(cur):
     for path in ("check", "apply"):
         r = c.post(f"/api/manual-edit/{path}", json={"placements": [{"entry_id": e["id"], "slot_id": "MON-2"}]}, headers=VIEWER)
         assert r.status_code == 403
+
+
+def test_suggest_resolves_conflicts_without_touching_other_lessons(cur):
+    """"แก้ไขที่แนะนำ": a move that conflicts is changed to a free room / nearest free period / back, then valid."""
+    c, tt = cur
+    eng = _entry(tt, "A-ENG")            # T3 cannot teach on Tuesday -> conflict
+    pl = [{"entry_id": eng["id"], "slot_id": "TUE-1"}]
+    r = c.post("/api/manual-edit/suggest", json={"placements": pl}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    s = r.json()
+    assert s["ok"] is True and len(s["changes"]) == 1
+    ch = s["changes"][0]
+    assert ch["entry_id"] == eng["id"] and ch["from"]["slot_id"] == "TUE-1" and ch["to"]["day"] != "TUE"
+    assert ch["how"] in ("move", "revert")
+    # the suggested placements pass the check, and only the moved lesson is in them
+    new = [{"entry_id": p["entry_id"], "slot_id": p["slot_id"], "room_id": p["room_id"]} for p in s["placements"]]
+    assert all(p["entry_id"] == eng["id"] for p in new)
+    assert c.post("/api/manual-edit/check", json={"placements": new}, headers=ADMIN).json()["ok"] is True
+    assert c.post("/api/manual-edit/suggest", json={"placements": pl}, headers=VIEWER).status_code == 403

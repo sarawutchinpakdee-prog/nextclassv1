@@ -152,6 +152,73 @@ class EditContext:
                          "reasons": _reasons(res)}
         return {"entry_id": eid, "slots": out}
 
+    # ------------------------------------------------------------------ suggested fix
+    def suggest(self, placements: dict[str, dict[str, str]]) -> dict[str, Any]:
+        """Resolve the conflicts the edits caused, one moved lesson at a time:
+        1. keep its new period, use a free room;  2. the nearest period (same day first) with no conflict;
+        3. put it back where it was. Lessons that were not moved are never touched."""
+        base_bad = {_vkey(v) for v in self.validate(self.base).violations if v.severity == "critical"}
+
+        def new_bad(pl: dict[str, dict[str, str]]):
+            return [v for v in self._try(pl) if _vkey(v) not in base_bad]
+
+        pl = dict(placements)
+        changes: list[dict[str, Any]] = []
+        tried: set[str] = set()
+        for _ in range(len(placements) + 1):
+            bad = new_bad(pl)
+            if not bad:
+                break
+            cur = self.apply_placements(self.clean(pl))
+            to_base = {entry_id(e): entry_id(b) for e, b in zip(cur, self.base)}
+            involved = [to_base.get(entry_id(e)) for v in bad for e in v.entries if "assignment_id" in e and "slot_id" in e]
+            eid = next((x for x in involved if x in pl and x not in tried), None)
+            if eid is None:
+                break
+            tried.add(eid)
+            me = next(e for e, b in zip(cur, self.base) if entry_id(b) == eid)
+            pl, how = self._fix_one(pl, eid, me, new_bad)
+            after = self.apply_placements(self.clean(pl))
+            to = next(e for e, b in zip(after, self.base) if entry_id(b) == eid)
+            changes.append({"entry_id": eid, "subject_id": me["subject_id"], "class_id": me["class_id"], "how": how,
+                            "from": self._pos(me), "to": self._pos(to)})
+        pl = self.clean(pl)
+        return {"ok": not new_bad(pl), "changes": changes,
+                "placements": [{"entry_id": k, **v, "room_name": self.problem.rooms[v["room_id"]].name
+                                if v["room_id"] in self.problem.rooms else v["room_id"]} for k, v in pl.items()]}
+
+    def _pos(self, e: dict[str, Any]) -> dict[str, Any]:
+        r = self.problem.rooms.get(e["room_id"])
+        return {"slot_id": e["slot_id"], "day": e["day"], "period": e["period"], "room_id": e["room_id"],
+                "room_name": r.name if r else e["room_id"]}
+
+    def _fix_one(self, pl: dict[str, dict[str, str]], eid: str, me: dict[str, Any], new_bad) -> tuple[dict, str]:
+        rooms = self._room_candidates(me)
+        # 1. same period, another room
+        for r in rooms:
+            trial = {**pl, eid: {**pl[eid], "room_id": r}}
+            if not new_bad(trial):
+                return trial, "room"
+        # 2. the nearest free period: same day first, then the other days (no swaps: other lessons stay put)
+        days = self.problem.days
+        di = {d: i for i, d in enumerate(days)}
+        here = (di.get(me["day"], 0), me["period"])
+        base_slot = self.by_id[eid]["slot_id"]
+        cur = self.apply_placements(self.clean(pl))
+        cands = sorted((s for s in self.problem.slots if s.id not in (me["slot_id"], base_slot)),
+                       key=lambda s: (di.get(s.day, 0) != here[0], abs(di.get(s.day, 0) - here[0]), abs(s.period - here[1]), s.period))
+        for s in cands:
+            if _partner(cur, me, s.id) is not None:
+                continue   # the group or teacher already has a lesson there
+            for r in [me["room_id"], *rooms[:5]]:
+                trial = {**pl, eid: {"slot_id": s.id, "room_id": r, "teacher_id": me["teacher_id"]}}
+                if not new_bad(trial):
+                    return trial, "move"
+        # 3. back to where it was
+        trial = dict(pl)
+        trial.pop(eid, None)
+        return trial, "revert"
+
     def _try(self, placements: dict[str, dict[str, str]]):
         return [v for v in self.validate(self.apply_placements(self.clean(placements))).violations if v.severity == "critical"]
 

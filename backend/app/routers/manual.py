@@ -68,6 +68,17 @@ def targets(body: TargetsBody, db: Session = Depends(get_db), user: User = Depen
         raise _err(exc) from None
 
 
+@router.post("/suggest")
+def suggest(body: EditBody, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Suggested fix for the conflicts the edits caused (free room, nearest free period, or back where it was).
+    Returns new placements to use instead; nothing is saved."""
+    try:
+        ctx, pl = _ctx(db, body)
+        return ctx.suggest(pl)
+    except ProposalError as exc:
+        raise _err(exc) from None
+
+
 @router.post("/apply", status_code=201)
 def apply(body: ApplyBody, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
     try:

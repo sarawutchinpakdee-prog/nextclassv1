@@ -1,13 +1,17 @@
 import { AnimatePresence } from "framer-motion";
 import {
-  AlertTriangle, ArrowLeftRight, CheckCircle2, DoorOpen, GraduationCap, Hand, Loader2, MoveRight, RotateCcw, Save, Undo2, Users, X,
+  AlertTriangle, ArrowLeftRight, CheckCircle2, DoorOpen, GraduationCap, Hand, Loader2, MoveRight, RotateCcw, Save, Undo2, Users, Wand2, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { DAY_TH, cn } from "../../lib/meta";
 import { subjectColor } from "../../lib/subjectColors";
 import { BREAK_TH, DAY_FULL_TH, PERSPECTIVE, sheetLines, type Perspective } from "../../lib/timetable";
-import type { EditCheck, EditTargets, Entry, Placement, TimetableData } from "../../lib/types4";
+import type { EditCheck, EditSuggest, EditTargets, Entry, Placement, TimetableData } from "../../lib/types4";
+
+const HOW_TH: Record<EditSuggest["changes"][number]["how"], string> = {
+  room: "ใช้ห้องที่ว่าง (คาบเดิม)", move: "ย้ายไปคาบที่ว่างใกล้ที่สุด", revert: "ย้อนกลับที่เดิม",
+};
 import { Modal, Segmented } from "../states";
 import { Toast } from "../ui";
 
@@ -104,6 +108,23 @@ export default function ManualEditor({ data, onSaved, onClose }: { data: Timetab
     if (partner) put(partner.id, me.slot_id, partner.room_id, partner.room_name);
     setStack((s) => [...s, over]);
     setOver(next);
+    cancelPick();
+  }
+
+  // "แก้ไขที่แนะนำ": the backend finds a free room / nearest free period / the old place for each conflicting move
+  const [suggestion, setSuggestion] = useState<EditSuggest | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  async function askSuggestion() {
+    setSuggesting(true);
+    try { setSuggestion(await api.editSuggest(placements(over), data.version_id)); }
+    catch (e) { setToast({ kind: "error", message: e instanceof ApiError ? e.message : String(e) }); }
+    finally { setSuggesting(false); }
+  }
+  function applySuggestion() {
+    if (!suggestion) return;
+    setStack((s) => [...s, over]);
+    setOver(Object.fromEntries(suggestion.placements.map((p) => [p.entry_id, { slot_id: p.slot_id, room_id: p.room_id, room_name: p.room_name }])));
+    setSuggestion(null);
     cancelPick();
   }
 
@@ -289,7 +310,12 @@ export default function ManualEditor({ data, onSaved, onClose }: { data: Timetab
                 {check.ok ? (
                   <div className="flex items-center gap-2 rounded-xl bg-sage-50 px-3 py-2 text-sage-800"><CheckCircle2 size={16} /> ไม่ชน บันทึกได้</div>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-rose-700"><AlertTriangle size={16} /> {`ชน ${check.violations.length} จุด ต้องแก้ก่อนบันทึก`}</div>
+                  <>
+                    <div className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-rose-700"><AlertTriangle size={16} /> {`ชน ${check.violations.length} จุด ต้องแก้ก่อนบันทึก`}</div>
+                    <button className="btn-primary mt-2 w-full px-3 py-2" onClick={askSuggestion} disabled={suggesting || checking || saving}>
+                      {suggesting ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} แก้ไขที่แนะนำ (ไม่ให้เวลา/ห้องชน)
+                    </button>
+                  </>
                 )}
                 <div className="mt-2 text-xs text-ink-500">{`คะแนนคุณภาพ ${check.score_before} → ${check.score_after} (${(check.score_delta >= 0 ? "+" : "") + check.score_delta})`}</div>
                 {!!check.violations.length && (
@@ -332,6 +358,37 @@ export default function ManualEditor({ data, onSaved, onClose }: { data: Timetab
           <input className="mt-1 w-full rounded-xl border border-sage-100 bg-white/80 px-3 py-2 text-sm" maxLength={300} value={note}
             onChange={(e) => setNote(e.target.value)} placeholder="เช่น สลับคาบตามที่ครูขอ" />
         </label>
+      </Modal>
+      <Modal open={!!suggestion} onClose={() => setSuggestion(null)} title={<span className="inline-flex items-center gap-2"><Wand2 size={17} /> การแก้ไขที่แนะนำ</span>}
+        footer={<>
+          <button className="btn-ghost" onClick={() => setSuggestion(null)}>ยกเลิก</button>
+          <button className="btn-primary" onClick={applySuggestion} disabled={!suggestion?.changes.length}><CheckCircle2 size={16} /> ใช้คำแนะนำนี้</button>
+        </>}>
+        {suggestion && (
+          <div className="space-y-2 text-sm">
+            <p className={cn("rounded-xl px-3 py-2 text-xs", suggestion.ok ? "bg-sage-50 text-sage-800" : "bg-amber-50 text-amber-800")}>
+              {suggestion.ok ? "หลังแก้ตามนี้จะไม่มีคาบหรือห้องชนกัน — คาบอื่นที่ไม่ได้ย้ายไม่ถูกแตะต้อง"
+                : "แก้ได้บางส่วน ยังมีจุดที่ชน — ลองย้ายคาบเองเพิ่มเติม"}
+            </p>
+            {!suggestion.changes.length && <p className="text-xs text-ink-500">ไม่พบการแก้ไขสำหรับคาบที่ย้าย</p>}
+            <ul className="space-y-1.5">
+              {suggestion.changes.map((c) => {
+                const e = entries.find((x) => x.id === c.entry_id);
+                return (
+                  <li key={c.entry_id} className="rounded-xl border border-sage-100 bg-white/70 px-3 py-2 text-xs">
+                    <div className="font-semibold text-ink-800" data-no-i18n>{c.subject_id} {e?.subject_name} · {e?.class_name ?? c.class_id}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-ink-600">
+                      <span data-no-i18n>{DAY_TH[c.from.day]} {c.from.period} · {c.from.room_name}</span>
+                      <MoveRight size={12} />
+                      <span className="font-semibold text-sage-800" data-no-i18n>{DAY_TH[c.to.day]} {c.to.period} · {c.to.room_name}</span>
+                      <span className="ml-1 rounded bg-sage-50 px-1.5 text-sage-700">{HOW_TH[c.how]}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </Modal>
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </div>
