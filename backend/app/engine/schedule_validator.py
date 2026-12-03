@@ -107,7 +107,7 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
         if room is None:
             add("H10", f"ไม่พบห้อง {e['room_id']}", {"room": e["room_id"]}, [e], e.get("day"), e.get("period"))
         else:
-            need = a.joint_students if a is not None and a.joint_students else (grp.students if grp else 0)
+            need = p.students_of(a) if a is not None else (grp.students if grp else 0)
             if grp and room.capacity < need:
                 add("H10", f"ห้อง {room.id} จุ {room.capacity} คน แต่ {grp.name}{' (เรียนรวม)' if a is not None and a.joint_students else ''} มี {need} คน",
                     {"room": room.id, "class": grp.id, "capacity": room.capacity, "students": need},

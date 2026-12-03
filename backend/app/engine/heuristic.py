@@ -168,6 +168,7 @@ def solve_by_method(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | 
     t0 = time.perf_counter()
     p.max_consecutive_periods = cfg.max_consecutive_periods
     p.subject_blocks = cfg.subject_blocks
+    p.ignore_joint_capacity = cfg.ignore_joint_capacity
     reason = unsupported_reason(p)
     entries: list[Entry] = []
     attempts = 0

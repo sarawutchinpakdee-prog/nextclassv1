@@ -87,6 +87,7 @@ def build(db: Session, cfg: SolverConfig, dynamic: list[dict[str, Any]] | None =
     p = build_problem(load_records(db), cfg.allow_general_in_special_rooms,
                       dynamic=active_constraints(db) if dynamic is None else dynamic)
     p.max_consecutive_periods = cfg.max_consecutive_periods
+    p.ignore_joint_capacity = cfg.ignore_joint_capacity
     return p
 
 

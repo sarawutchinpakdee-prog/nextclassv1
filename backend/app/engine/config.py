@@ -47,6 +47,8 @@ class SolverConfig(BaseSettings):
     # (hard rule). Theory = one block; practice longer than 2 periods = two blocks; a block longer than the longest run
     # of teaching periods in a day is cut into the fewest blocks that fit.
     subject_blocks: bool = False
+    # Joint lessons: do not require a room to hold ALL member groups together (each group alone must still fit).
+    ignore_joint_capacity: bool = False
     # Hard: a group never studies more than this many back-to-back periods (a break or free period must follow).
     # Checked again by the Independent Validator under H09. 0 = no limit.
     max_consecutive_periods: int = Field(0, ge=0, le=12)

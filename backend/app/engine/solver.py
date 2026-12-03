@@ -618,6 +618,7 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
     # the validator reads the limit from the Problem, so a schedule is checked against the rule it was solved with
     p.max_consecutive_periods = cfg.max_consecutive_periods
     p.subject_blocks = cfg.subject_blocks
+    p.ignore_joint_capacity = cfg.ignore_joint_capacity
     b = _Builder(p, cfg)
     b.variables()
     b.hard()

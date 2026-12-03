@@ -424,6 +424,8 @@ def _joint_view(db: Session) -> dict:
             sets.setdefault(a.joint_key, []).append(a)
         elif not a.alt_teacher_ids:
             free.setdefault((a.subject_id, a.teacher_id, a.periods_per_week, a.practice_periods or 0), []).append(a)
+    from ..solver_prefs import load_prefs
+    ignore_cap = load_prefs(db).ignore_joint_capacity
     base = _joint_records(db)
 
     def problems(ids: list[str], key: str) -> list[str]:
@@ -437,6 +439,7 @@ def _joint_view(db: Session) -> dict:
             p = build_problem(recs, False, dynamic=[])
         except Exception:
             return []
+        p.ignore_joint_capacity = ignore_cap
         return [f["message"] for f in joint_findings(p)]
 
     out_sets = [{"key": k, **head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m),

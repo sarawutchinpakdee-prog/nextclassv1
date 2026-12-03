@@ -88,3 +88,16 @@ def test_validator_flags_a_joint_lesson_taught_apart():
     p, res, e = run(records(joint=False))              # solved apart ...
     p2 = build_problem(records())                      # ... but declared joint
     assert not validate_schedule(p2, e).passed
+
+
+@pytest.mark.solver
+def test_ignore_joint_capacity_lets_small_rooms_host_a_joint_lesson():
+    r = records(cap=50)                      # 2 x 30 students = 60 > 50: no room holds both groups
+    r["rooms"][1]["capacity"] = 50
+    assert run(r)[1].status == "INFEASIBLE"
+    p = build_problem(r)
+    res = solve(p, SolverConfig(time_limit_seconds=10, num_workers=2, diagnosis_time_limit_seconds=10, method="thorough",
+                                ignore_joint_capacity=True))
+    assert res.status in ("OPTIMAL", "FEASIBLE")
+    e = entry_dicts(p, res.entries)
+    assert validate_schedule(p, e).passed     # each group alone (30) fits a 50 seat room

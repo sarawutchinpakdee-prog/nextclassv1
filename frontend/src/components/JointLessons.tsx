@@ -53,7 +53,7 @@ export default function JointLessons({ isAdmin, onChanged }: { isAdmin: boolean;
             {view.candidates.length === 0 && <li className="text-xs text-ink-400">ไม่มีวิชาที่ซ้ำกันข้ามกลุ่ม</li>}
             {view.candidates.map((c, i) => (
               <li key={i} className="flex items-center justify-between gap-2 rounded-xl bg-sage-50/70 px-3 py-2">
-                <span>{label(c)}{c.problems.map((m, k) => <span key={k} className="mt-0.5 block text-xs font-semibold text-amber-700">เรียนรวมไม่ได้: {m}</span>)}</span>
+                <span>{label(c)}{c.problems.map((m, k) => <span key={k} className="mt-0.5 block text-xs font-semibold text-amber-700">เรียนรวมไม่ได้: {m}{m.includes("จุ") && " (ถ้าห้องจริงรับได้ เปิดตัวเลือก “ไม่ตรวจว่าห้องจุทุกกลุ่มรวมกัน” ที่หน้าตั้งค่าการจัดตาราง)"}</span>)}</span>
                 {isAdmin && <button className="btn-ghost px-2 py-1 text-xs" disabled={busy || c.problems.length > 0}
                   onClick={() => run(() => planningApi.saveJoint([ids(c)]), "ตั้งเรียนรวมแล้ว — มีผลตอนสร้างตารางครั้งถัดไป")}>เรียนรวม</button>}
               </li>

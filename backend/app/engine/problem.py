@@ -134,6 +134,8 @@ class Problem:
     max_consecutive_periods: int = 0
     # SolverConfig.subject_blocks (the heuristic cannot build blocks and falls back to CP-SAT)
     subject_blocks: bool = False
+    # SolverConfig.ignore_joint_capacity: a joint lesson only needs a room that holds one member group
+    ignore_joint_capacity: bool = False
 
     # ------------------------------------------------------------- derived
     @property
@@ -236,7 +238,7 @@ class Problem:
 
     def students_of(self, a: Assignment) -> int:
         """Students in the room for this lesson: the group, or all groups of a joint lesson."""
-        if a.joint_students:
+        if a.joint_students and not self.ignore_joint_capacity:
             return a.joint_students
         grp = self.groups.get(a.group_id)
         return grp.students if grp else 0
@@ -269,7 +271,7 @@ class Problem:
         grp = self.groups[a.group_id]
         need = self.students_of(a)
         if room.capacity < need:
-            who = f"{grp.name} (เรียนรวม)" if a.joint_students else grp.name
+            who = f"{grp.name} (เรียนรวม)" if a.joint_students and not self.ignore_joint_capacity else grp.name
             return False, f"ห้อง {room.id} จุ {room.capacity} คน แต่ {who} มี {need} คน"
         if self.room_type_ok(a, room):
             return True, None
