@@ -23,8 +23,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-strong w-full max-w-md p-6 sm:p-8">
-        <img src="/logo.png" alt="Next Class — Smart Scheduling. Better Learning." width={556} height={560}
-          className="mx-auto mb-2 w-44 rounded-3xl bg-white sm:w-52" />
+        <img src="/logo.png" alt="Next Class — Education · Innovation · Future" width={634} height={422}
+          className="mx-auto mb-2 w-56 rounded-3xl bg-white sm:w-64" />
         {children}
       </motion.div>
     </div>
