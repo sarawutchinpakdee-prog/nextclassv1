@@ -115,7 +115,7 @@ def test_precheck_and_config_endpoints(client):
 
 def test_status_list_and_delete(client):
     load(ds.valid())
-    sid = client.post("/api/schedules/generate", json={"time_limit_seconds": 5, "weights": {"S18": 0}}).json()["schedule_id"]
+    sid = client.post("/api/schedules/generate", json={"time_limit_seconds": 5, "weights": {"S18": 0}, "method": "thorough"}).json()["schedule_id"]
     st = wait(client, sid)
     assert st["solver_status"] == "OPTIMAL" and st["schedule_status"] == "ready"
     res = client.get(f"/api/schedules/{sid}").json()

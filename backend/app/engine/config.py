@@ -2,6 +2,8 @@
 
 Every value can also be overridden per run through the API.
 """
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -28,6 +30,10 @@ class SolverConfig(BaseSettings):
     time_limit_seconds: float = Field(30.0, gt=0, le=3600)
     num_workers: int = Field(8, ge=1, le=64)
     random_seed: int = 0
+    # how the timetable is built: "fast" = heuristic constraint scheduling (default), "balanced" = heuristic then a
+    # short CP-SAT polish, "thorough" = CP-SAT only. The heuristic falls back to CP-SAT when it cannot be trusted.
+    method: Literal["fast", "balanced", "thorough"] = "fast"
+    polish_seconds: float = Field(10.0, gt=0, le=600)    # CP-SAT time used by "balanced" after the heuristic
     log_search: bool = False
     diagnosis_time_limit_seconds: float = Field(10.0, gt=0, le=600)
 

@@ -1255,6 +1255,15 @@ const en: Record<string, string> = {
   "เปลี่ยนเลขเพื่อให้ AI ลองจัดตารางคนละแบบ": "Change the number to make the AI try a different timetable",
   "จำนวนแกนประมวลผลที่ใช้": "Number of CPU cores used",
   "เครื่องที่ช้าหรือใช้ร่วมกับงานอื่นให้ลดลง": "Lower it on a slow machine or one shared with other work",
+  "วิธีจัดตาราง": "Scheduling method",
+  "ทุกวิธีตรวจกฎบังคับซ้ำก่อนใช้ — ถ้าวิธีเร็วจัดไม่ได้ ระบบจะใช้วิธีละเอียดแทนให้เอง": "Every method is re-checked against the mandatory rules before use — if the fast method cannot finish, the detailed method is used automatically",
+  "เร็ว (แนะนำ)": "Fast (recommended)",
+  "จัดแบบ Heuristic ได้ตารางภายในไม่กี่วินาที ถ้าจัดไม่ได้ใช้วิธีละเอียดแทน": "Heuristic scheduling gives a timetable within seconds; if it cannot, the detailed method is used",
+  "สมดุล": "Balanced",
+  "จัดแบบเร็วก่อน แล้วให้วิธีละเอียดปรับต่อประมาณ 10 วินาที ใช้ตารางที่ดีกว่า": "Fast first, then the detailed method refines for about 10 seconds; the better timetable is kept",
+  "ละเอียด": "Detailed",
+  "ใช้วิธีละเอียด (CP-SAT) เต็มเวลา ได้ตารางสวยกว่าแต่ช้า": "Use the detailed method (CP-SAT) for the full time — a tidier timetable but slower",
+  "ใช้เมื่อระบบต้องใช้วิธีละเอียด (CP-SAT) — ค่าเริ่มต้นของปุ่ม “สร้างตาราง” เปลี่ยนเฉพาะครั้งนั้นได้": "Used when the system needs the detailed method (CP-SAT) — default of the “Create timetable” button, changeable for one run",
 };
 
 export default en;

@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { CalendarCog, ChevronDown, Loader2, Save, School, ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { CalendarCog, ChevronDown, Loader2, Save, School, ShieldCheck, SlidersHorizontal, Timer, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner, Toast } from "../components/ui";
@@ -24,6 +24,11 @@ const TOGGLES: Toggle[] = [
   { key: "room_fit", label: "เลือกห้องให้เหมาะกับวิชาและขนาดกลุ่ม", hint: "ให้ห้องประเภทและความจุตรงกับวิชา" },
   { key: "short_days", label: "ไม่ให้วันเรียนยาวเกินจำเป็น", hint: "ลดวันที่เรียนเช้าถึงเย็นโดยไม่จำเป็น" },
   { key: "strict_special_rooms", label: "ห้องเฉพาะทางใช้เฉพาะวิชาที่ต้องใช้", hint: "ห้องแล็บ/ห้องสมุด ไม่ให้วิชาทั่วไปมาใช้ (ถ้าห้องไม่พออาจจัดไม่ได้)" },
+];
+const METHODS: { value: SolverPrefs["method"]; label: string; hint: string }[] = [
+  { value: "fast", label: "เร็ว (แนะนำ)", hint: "จัดแบบ Heuristic ได้ตารางภายในไม่กี่วินาที ถ้าจัดไม่ได้ใช้วิธีละเอียดแทน" },
+  { value: "balanced", label: "สมดุล", hint: "จัดแบบเร็วก่อน แล้วให้วิธีละเอียดปรับต่อประมาณ 10 วินาที ใช้ตารางที่ดีกว่า" },
+  { value: "thorough", label: "ละเอียด", hint: "ใช้วิธีละเอียด (CP-SAT) เต็มเวลา ได้ตารางสวยกว่าแต่ช้า" },
 ];
 const MAX_OPTIONS = [0, 2, 3, 4, 5, 6];
 const THEORY_OPTIONS = [2, 3, 4, 5];
@@ -164,7 +169,20 @@ export default function SettingsPage() {
           </Card>
 
           <Card>
-            <CardHeader icon={Timer} title="เวลาคิดของ AI" subtitle="ค่าเริ่มต้นของปุ่ม “สร้างตาราง” (เปลี่ยนเฉพาะครั้งนั้นได้ที่หน้าสร้างตาราง)" />
+            <CardHeader icon={Zap} title="วิธีจัดตาราง" subtitle="ทุกวิธีตรวจกฎบังคับซ้ำก่อนใช้ — ถ้าวิธีเร็วจัดไม่ได้ ระบบจะใช้วิธีละเอียดแทนให้เอง" />
+            <div className="grid gap-2 sm:grid-cols-3">
+              {METHODS.map((m) => (
+                <button key={m.value} type="button" aria-pressed={prefs.method === m.value} disabled={!canEdit} onClick={() => set("method", m.value)}
+                  className={cn("rounded-xl border p-3 text-left transition", prefs.method === m.value ? "border-sage-500 bg-sage-50" : "border-sage-100 bg-white hover:border-sage-300")}>
+                  <div className="text-sm font-bold text-ink-800">{m.label}</div>
+                  <div className="mt-1 text-xs text-ink-500">{m.hint}</div>
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader icon={Timer} title="เวลาคิดของ AI" subtitle="ใช้เมื่อระบบต้องใช้วิธีละเอียด (CP-SAT) — ค่าเริ่มต้นของปุ่ม “สร้างตาราง” เปลี่ยนเฉพาะครั้งนั้นได้" />
             <select value={prefs.time_limit_seconds} onChange={(e) => set("time_limit_seconds", Number(e.target.value))} disabled={!canEdit}
               className="w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm sm:max-w-sm">
               <option value={0}>อัตโนมัติตามขนาดข้อมูล (แนะนำ)</option>

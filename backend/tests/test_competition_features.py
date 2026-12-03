@@ -68,7 +68,7 @@ def test_template_workbook(client):
 
 def test_cancel_running_solve(client):
     _load_small(client)
-    run = client.post("/api/schedules/generate", json={"time_limit_seconds": 60, "num_workers": 1}).json()
+    run = client.post("/api/schedules/generate", json={"time_limit_seconds": 60, "num_workers": 1, "method": "thorough"}).json()
     time.sleep(1.5)
     r = client.post(f"/api/schedules/{run['schedule_id']}/cancel")
     assert r.status_code == 200, r.text

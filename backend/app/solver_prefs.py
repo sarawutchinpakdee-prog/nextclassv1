@@ -6,7 +6,7 @@ explicitly still wins. A soft rule switched off gets weight 0, which removes it 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -43,6 +43,8 @@ class SolverPrefs(BaseModel):
     fewer_room_changes: bool = True
     room_fit: bool = True
     short_days: bool = True
+    # how timetables are built: heuristic (default) / heuristic + short CP-SAT polish / CP-SAT only (engine/heuristic.py)
+    method: Literal["fast", "balanced", "thorough"] = "fast"
     # solver time the "สร้างตาราง" card starts from: 0 = automatic from the data size (the UI sends the choice with each run)
     time_limit_seconds: int = Field(0, ge=0, le=3600)
     # advanced; None = leave the server default (SOLVER_* environment) alone
@@ -81,6 +83,7 @@ def prefs_overrides(prefs: SolverPrefs) -> dict[str, Any]:
         "max_consecutive_periods": prefs.max_consecutive_periods,
         "max_consecutive_theory": prefs.max_consecutive_theory,
         "allow_general_in_special_rooms": not prefs.strict_special_rooms,
+        "method": prefs.method,
     }
     if prefs.random_seed is not None:
         out["random_seed"] = prefs.random_seed

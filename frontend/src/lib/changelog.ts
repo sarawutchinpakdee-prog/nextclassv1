@@ -39,6 +39,8 @@ export const RELEASES: Release[] = [
           en: "**Raw ID export** as CSV — columns `group_id, timeslot_id, subject_id, teacher_id, room_id` like the imported data, following the active filters (Timetable → Export)", admin: true },
       ],
       improved: [
+        { th: "**จัดตารางเร็วขึ้นมาก** — วิธีหลักเปลี่ยนเป็นการจัดแบบ Heuristic ได้ตารางภายในไม่ถึงวินาที (เดิมชุดกลางรอประมาณ 80 วินาที ชุดใหญ่ประมาณ 190 วินาที) ทุกตารางยังต้องผ่านตัวตรวจกฎบังคับ ถ้าจัดไม่ได้หรือมีกฎที่ยังไม่รองรับ ระบบใช้วิธีละเอียด (CP-SAT) แทนให้เอง เลือกโหมด เร็ว / สมดุล / ละเอียด ได้ที่หน้าตั้งค่าการจัดตาราง",
+          en: "**Much faster timetables** — the main method is now heuristic scheduling, giving a timetable in under a second (previously about 80 s for the medium sample and 190 s for the large one). Every timetable must still pass the mandatory-rule check; if it cannot be built or a rule is not supported yet, the detailed method (CP-SAT) is used automatically. Choose Fast / Balanced / Detailed on the schedule settings page", admin: true },
         { th: "หน้าตั้งค่าการจัดตารางตั้ง **เวลาคิดของ AI**, **ชื่อโรงเรียนและเวลากิจกรรมหน้าเสาธง** และค่าขั้นสูง (random seed, จำนวนแกนประมวลผล) ได้ในที่เดียว มีลิงก์ไปหน้าครูไม่ว่าง/กิจกรรมคาบตายตัว",
           en: "The settings page also holds the **AI thinking time**, the **school name and assembly time** and advanced options (random seed, CPU cores), with links to teacher availability and fixed-period activities", admin: true },
         { th: "**ต้องบันทึกการตั้งค่าก่อนสร้างตารางครั้งแรก** — ปุ่ม “สร้างตาราง” จะพาไปหน้าตั้งค่าก่อน (ทำครั้งเดียว)",

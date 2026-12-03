@@ -33,6 +33,7 @@ class GenerateRequest(BaseModel):
     auto_time: bool = False
     num_workers: int | None = Field(None, ge=1, le=64)
     random_seed: int | None = None
+    method: Literal["fast", "balanced", "thorough"] | None = None   # None = the saved setting
     max_consecutive_theory: int | None = Field(None, ge=1, le=10)
     allow_general_in_special_rooms: bool | None = None
     weights: dict[str, int] | None = Field(None, description="e.g. {\"S12\": 15, \"S18\": 0}")

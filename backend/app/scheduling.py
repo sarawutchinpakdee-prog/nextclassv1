@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from . import models
 from .csv_specs import IMPORT_ORDER
 from .database import SessionLocal
-from .engine import SolverConfig, solve
+from .engine import SolverConfig, solve  # noqa: F401  (solve kept importable from here)
+from .engine.heuristic import solve_by_method
 from .engine.diagnosis import precheck, summarize
 from .engine.metrics import score_schedule
 from .engine.problem import Problem, build_problem
@@ -194,7 +195,7 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
                 solver.parameters.max_time_in_seconds = 0.001
 
         try:
-            result = solve(p, cfg, hint=hint, on_solver=_register)
+            result = solve_by_method(p, cfg, hint=hint, on_solver=_register)
         finally:
             with _lock:
                 _live_solvers.pop(run_id, None)
