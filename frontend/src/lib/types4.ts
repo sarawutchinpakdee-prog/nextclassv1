@@ -118,3 +118,19 @@ export interface PublicData {
   version_no: number | null; updated_at: string; entries: Entry[]; total: number; days: string[]; periods: number[]; slots: Slot[]; options: Options; read_only: true;
   subject_colors?: Record<string, string>;
 }
+
+// ---- Manual edit (drag & drop / swap) — mirrors backend/app/manual_edit.py
+export interface Placement { entry_id: string; slot_id: string; room_id?: string | null }
+export interface EditViolation { constraint_id: string; severity: string; description: string; day: string | null; period: number | null; entry_ids: string[] }
+export interface EditChange {
+  assignment_id: string; subject_id: string; class_id: string; fields: string[];
+  from: { day: string; period: number; slot_id: string; room_id: string; teacher_id: string } | null;
+  to: { day: string; period: number; slot_id: string; room_id: string; teacher_id: string } | null;
+}
+export interface EditCheck {
+  ok: boolean; base_version_id: number | null; base_run_id: number; placements: Placement[];
+  diff: { changes: EditChange[]; summary: { changed: number; moved_slot: number; room_changed: number } };
+  violations: EditViolation[]; hard_violation_count: number; score_before: number; score_after: number; score_delta: number;
+}
+export interface EditTarget { status: "ok" | "conflict" | "current"; mode?: "move" | "swap"; partner?: string | null; room_id?: string; room_name?: string; room_changed?: boolean; reasons?: { constraint_id: string; description: string }[] }
+export interface EditTargets { entry_id: string; slots: Record<string, EditTarget> }

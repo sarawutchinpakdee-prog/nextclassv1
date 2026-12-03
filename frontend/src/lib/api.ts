@@ -1,7 +1,7 @@
 import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
-  ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail,
+  ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -140,6 +140,13 @@ export const api = {
   restore: (id: number, note?: string) => request<HistVersion>(`/history/${id}/restore`, json({ confirm: true, note: note || null })),
   generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string }>("/schedules/generate", json(body)),
   runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null }>(`/schedules/${id}/status`),
+  // ---- Manual edit (drag & drop / swap)
+  editCheck: (placements: Placement[], base_version_id: number | null) =>
+    request<EditCheck>("/manual-edit/check", json({ placements, base_version_id })),
+  editTargets: (entry_id: string, placements: Placement[], base_version_id: number | null) =>
+    request<EditTargets>("/manual-edit/targets", json({ entry_id, placements, base_version_id })),
+  editApply: (placements: Placement[], base_version_id: number | null, note?: string) =>
+    request<{ version_id: number; version_no: number; changes: number }>("/manual-edit/apply", json({ placements, base_version_id, note: note || null })),
   shareList: () => request<ShareLink[]>("/share"),
   shareCreate: (body: ShareCreate) => request<ShareLink>("/share", json(body)),
   shareRevoke: (id: number) => request<ShareLink>(`/share/${id}/revoke`, { method: "POST" }),

@@ -125,7 +125,7 @@ def _active_links(db: Session) -> int:
 
 
 ACTION_TH = {"schedule.adopt": "ยืนยันตารางเป็นเวอร์ชันปัจจุบัน", "schedule.undo": "ย้อนกลับเวอร์ชัน (Undo)",
-             "schedule.restore": "กู้คืนเวอร์ชัน (Restore)", "proposal.apply": "นำข้อเสนอไปใช้",
+             "schedule.restore": "กู้คืนเวอร์ชัน (Restore)", "schedule.manual_edit": "แก้ไขตารางด้วยมือ (ลากวาง/สลับคาบ)", "proposal.apply": "นำข้อเสนอไปใช้",
              "proposal.reject": "ปฏิเสธข้อเสนอ", "proposal.create": "สร้างข้อเสนอ", "share.create": "สร้าง QR Link",
              "share.revoke": "ยกเลิก QR Link", "ai.command": "สั่งงาน AI Copilot",
              "auth.login": "เข้าสู่ระบบ", "auth.logout": "ออกจากระบบ", "auth.change_password": "เปลี่ยนรหัสผ่าน",

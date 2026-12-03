@@ -13,7 +13,7 @@ import { fmtDate } from "../lib/timetable";
 import type { CompareData, HistVersion, VersionDetail } from "../lib/types4";
 import { useAsync } from "../lib/useAsync";
 
-const SOURCE_TH: Record<string, string> = { adopt: "ยืนยันตาราง", proposal: "AI / ข้อเสนอ", undo: "Undo", restore: "Restore" };
+const SOURCE_TH: Record<string, string> = { adopt: "ยืนยันตาราง", proposal: "AI / ข้อเสนอ", undo: "Undo", restore: "Restore", manual: "แก้ไขด้วยมือ" };
 
 export default function HistoryPage() {
   const perms = usePerms();
