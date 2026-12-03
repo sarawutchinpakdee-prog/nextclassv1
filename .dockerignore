@@ -1,0 +1,10 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.db
+**/.env
+frontend/dist
+archive
+docs
+backend/backups
+**/.jwt_secret

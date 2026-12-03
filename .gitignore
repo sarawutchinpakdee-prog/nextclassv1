@@ -1,0 +1,39 @@
+# dependencies / builds
+node_modules/
+dist/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# secrets — never commit (use .env.example as the template)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# databases and backups (contain school data)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+backend/backups/
+backups/
+
+# logs / editor
+*.log
+.DS_Store
+.vscode/
+.idea/
+
+# login token signing key generated for local development
+.jwt_secret
+
+# old phase archives (binary snapshots, may contain local data)
+archive/
+
+# real teacher/student data from the school — keep local only
+backend/sample_data/teacher_format/

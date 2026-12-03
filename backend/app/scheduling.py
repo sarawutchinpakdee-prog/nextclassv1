@@ -1,0 +1,155 @@
+"""Backend glue for the scheduling engine: dataset gate, background runs, persistence."""
+from __future__ import annotations
+
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from . import models
+from .csv_specs import IMPORT_ORDER
+from .database import SessionLocal
+from .engine import SolverConfig, solve
+from .engine.diagnosis import precheck, summarize
+from .engine.metrics import score_schedule
+from .engine.problem import Problem, build_problem
+from .engine.schedule_validator import validate_schedule
+from .services import MODEL_MAP, load_db_inputs, row_to_dict
+from .validator import validate as validate_dataset
+
+log = logging.getLogger("next_class.scheduling")
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="solver")
+
+
+def load_records(db: Session) -> dict[str, list[dict[str, Any]]]:
+    return {k: [row_to_dict(k, o) for o in db.scalars(select(MODEL_MAP[k])).all()] for k in IMPORT_ORDER}
+
+
+def dataset_gate(db: Session) -> dict[str, Any]:
+    """Phase 1 Smart Data Validator must report 0 errors before solving."""
+    return validate_dataset(load_db_inputs(db)).to_dict()
+
+
+def make_config(overrides: dict[str, Any] | None) -> SolverConfig:
+    base = SolverConfig()
+    if not overrides:
+        return base
+    data = base.model_dump()
+    weights = overrides.pop("weights", None) or {}
+    data.update({k: v for k, v in overrides.items() if v is not None})
+    for k, w in weights.items():
+        data[f"weight_{k.lower()}"] = w
+    return SolverConfig(**data)
+
+
+def active_constraints(db: Session) -> list[dict[str, Any]]:
+    """Dynamic constraint instances currently in force (Phase 3), as plain dicts."""
+    rows = db.scalars(select(models.DynamicConstraint).order_by(models.DynamicConstraint.created_at,
+                                                                 models.DynamicConstraint.id)).all()
+    return [{"id": r.id, "type": r.type, "params": r.params, "hard": r.hard, "weight": r.weight, "enabled": r.enabled,
+             "label": r.label, "source": r.source} for r in rows]
+
+
+def build(db: Session, cfg: SolverConfig, dynamic: list[dict[str, Any]] | None = None) -> Problem:
+    """Problem from the database. `dynamic=None` -> the constraints currently active in the database."""
+    return build_problem(load_records(db), cfg.allow_general_in_special_rooms,
+                         dynamic=active_constraints(db) if dynamic is None else dynamic)
+
+
+def entry_dicts(p: Problem, solver_entries) -> list[dict[str, Any]]:
+    amap = {a.id: a for a in p.assignments}
+    smap = {s.id: s for s in p.slots}
+    out = []
+    for e in solver_entries:
+        a, s = amap[e.assignment_id], smap[e.slot_id]
+        out.append({"assignment_id": a.id, "teacher_id": a.teacher_id, "subject_id": a.subject_id, "class_id": a.group_id,
+                    "room_id": e.room_id, "slot_id": s.id, "day": s.day, "period": s.period})
+    return out
+
+
+def submit(db: Session, cfg: SolverConfig, dataset_id: str) -> models.ScheduleRun:
+    run = models.ScheduleRun(dataset_id=dataset_id, state="queued", config=cfg.model_dump(), purpose="production",
+                             constraint_set=active_constraints(db))
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    _executor.submit(_execute, run.id)
+    return run
+
+
+def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
+    db = SessionLocal()
+    run = None
+    try:
+        run = db.get(models.ScheduleRun, run_id)
+        if run is None:
+            return
+        run.state, run.started_at = "running", datetime.now(timezone.utc)
+        db.commit()
+        cfg = SolverConfig(**run.config)
+        p = build(db, cfg, run.constraint_set if run.constraint_set is not None else None)
+        run.dataset_id = p.fingerprint
+        findings = precheck(p)
+        if p.dynamic:
+            from .engine.constraints import detect_conflicts
+            findings = findings + detect_conflicts(p)
+        result = solve(p, cfg, hint=hint)
+        entries = entry_dicts(p, result.entries)
+        run.solver_status = result.status
+        run.runtime_seconds = result.wall_time
+        run.objective_value = result.objective
+        run.best_bound = result.best_bound
+        run.message = result.message
+        run.stats = result.stats
+        if entries:
+            # Independent validation: only the dataset + entries, never the solver's word.
+            vr = validate_schedule(p, entries, allow_general_in_special_rooms=cfg.allow_general_in_special_rooms)
+            run.validation = vr.to_dict()
+            run.hard_passed = vr.passed
+            run.scores = score_schedule(p, entries, cfg.weights(), cfg.max_consecutive_theory, vr.passed,
+                                        vr.checks, result.solver_penalties)
+            run.total_score = run.scores["total_score"]
+            run.schedule_status = "ready" if vr.passed else "rejected"
+            if not vr.passed:
+                run.message = (run.message or "") + " — แต่ Independent Validator พบการละเมิด Hard Constraint จึงไม่อนุญาตให้ใช้งาน"
+            for e in entries:
+                db.add(models.ScheduleEntry(run_id=run.id, **e))
+        else:
+            run.schedule_status = "no_solution"
+            run.hard_passed = None
+        run.diagnostics = summarize(result.status, findings, result.conflict_core, result.message)
+        run.state = "completed"
+    except Exception as exc:  # keep the API alive; record the failure
+        log.exception("solver run %s failed", run_id)
+        db.rollback()
+        run = db.get(models.ScheduleRun, run_id)
+        if run is not None:
+            run.state = "failed"
+            # Phase 5: the traceback stays in the server log only; clients get a safe message.
+            run.message = f"เกิดข้อผิดพลาดภายในระหว่างจัดตาราง ({type(exc).__name__}) — ดูรายละเอียดใน log ของเซิร์ฟเวอร์"
+            run.stats = {"error_type": type(exc).__name__}
+    finally:
+        if run is not None:
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+        db.close()
+
+
+def recover_interrupted(db: Session) -> None:
+    """Runs left queued/running by a previous process can never finish; mark them failed."""
+    db.execute(update(models.ScheduleRun).where(models.ScheduleRun.state.in_(["queued", "running"]))
+               .values(state="failed", message="ถูกยกเลิกเพราะเซิร์ฟเวอร์รีสตาร์ต"))
+    db.commit()
+
+
+def revalidate(db: Session, run: models.ScheduleRun) -> dict[str, Any]:
+    """Re-run the independent validator against the CURRENT database contents."""
+    cfg = SolverConfig(**run.config)
+    p = build(db, cfg, run.constraint_set if run.constraint_set is not None else [])
+    entries = [{c: getattr(e, c) for c in ("assignment_id", "teacher_id", "subject_id", "class_id", "room_id", "slot_id", "day", "period")}
+               for e in run.entries]
+    vr = validate_schedule(p, entries, allow_general_in_special_rooms=cfg.allow_general_in_special_rooms)
+    return {**vr.to_dict(), "dataset_id": p.fingerprint, "dataset_changed": p.fingerprint != run.dataset_id}

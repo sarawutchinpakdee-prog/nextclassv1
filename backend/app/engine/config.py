@@ -1,0 +1,55 @@
+"""Solver configuration, read from environment variables (prefix SOLVER_).
+
+Every value can also be overridden per run through the API.
+"""
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SOFT_IDS = ["S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", "SC"]
+
+SOFT_LABELS = {
+    "S11": "กระจายชั่วโมงเรียนของกลุ่มตลอดสัปดาห์",
+    "S12": "ลดคาบว่างระหว่างวันของนักเรียน",
+    "S13": "ลดคาบว่างระหว่างวันของครู",
+    "S14": "กระจายภาระงานครูให้สมดุลในแต่ละวัน",
+    "S15": "ลดการเรียนทฤษฎีติดต่อกันนานเกินไป",
+    "S16": "จัดวิชาปฏิบัติเป็นช่วงต่อเนื่อง",
+    "S17": "ลดการเปลี่ยนห้องเรียนระหว่างคาบติดกัน",
+    "S18": "เลือกห้องให้เหมาะกับประเภทวิชาและขนาดกลุ่ม",
+    "S19": "จัดวิชาที่เกี่ยวข้องกัน (กลุ่มสาระเดียวกัน) ไม่ให้กระจุกในวันเดียว",
+    "S20": "ลดความยาวของวันเรียนที่เกินจำเป็น",
+    "SC": "เงื่อนไขแบบ soft จาก constraints.csv",
+}
+
+
+class SolverConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SOLVER_", env_file=".env", extra="ignore")
+
+    time_limit_seconds: float = Field(30.0, gt=0, le=3600)
+    num_workers: int = Field(8, ge=1, le=64)
+    random_seed: int = 0
+    log_search: bool = False
+    diagnosis_time_limit_seconds: float = Field(10.0, gt=0, le=600)
+
+    # modelling options
+    allow_general_in_special_rooms: bool = True  # general subjects may use labs/library (penalised by S18)
+    max_consecutive_theory: int = Field(3, ge=1, le=10)  # S15 threshold
+    # Phase 3: when re-solving from an existing timetable (warm start), penalise lessons placed in a slot
+    # the old timetable did not use, so a small change moves few lessons. 0 = off (Phase 2 behaviour).
+    weight_stability: int = Field(0, ge=0, le=100)
+
+    # soft-constraint weights (relative importance; each term is normalised first)
+    weight_s11: int = Field(10, ge=0, le=100)
+    weight_s12: int = Field(10, ge=0, le=100)
+    weight_s13: int = Field(6, ge=0, le=100)
+    weight_s14: int = Field(5, ge=0, le=100)
+    weight_s15: int = Field(5, ge=0, le=100)
+    weight_s16: int = Field(6, ge=0, le=100)
+    weight_s17: int = Field(4, ge=0, le=100)
+    weight_s18: int = Field(3, ge=0, le=100)
+    weight_s19: int = Field(3, ge=0, le=100)
+    weight_s20: int = Field(6, ge=0, le=100)
+    weight_sc: int = Field(8, ge=0, le=100)
+
+    def weights(self) -> dict[str, int]:
+        return {k: getattr(self, f"weight_{k.lower()}") for k in SOFT_IDS}

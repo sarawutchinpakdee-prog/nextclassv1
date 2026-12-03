@@ -1,0 +1,175 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { BarChart3, Bot, CalendarRange, Database, FileUp, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import { api } from "../lib/api";
+import { cn } from "../lib/meta";
+import UserMenu from "./UserMenu";
+import { useAsync } from "../lib/useAsync";
+import { usePerms } from "../lib/me";
+import type { Me } from "../lib/types";
+import { useMediaQuery, useOnline } from "../lib/useMediaQuery";
+import { OfflineBanner } from "./states";
+
+const NAV = [
+  { to: "/", label: "แดชบอร์ด", short: "หน้าแรก", en: "Dashboard", icon: LayoutDashboard, mobile: true },
+  { to: "/timetable", label: "ตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true },
+  { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true },
+  { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true },
+  { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true },
+  { to: "/copilot", label: "AI Copilot", short: "AI", en: "Copilot", icon: Bot },
+  { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true },
+  { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database },
+  { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck },
+  { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true },
+];
+
+function ApiStatus() {
+  const { data, error, loading } = useAsync(() => api.health(), []);
+  const ok = !!data && !error;
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-sage-100 bg-white/70 px-3 py-1.5 text-xs font-semibold text-ink-500">
+      <span className={cn("h-2 w-2 rounded-full", loading ? "bg-amber-400" : ok ? "bg-sage-500" : "bg-rose-500")}>
+        {ok && <span className="block h-2 w-2 animate-ping rounded-full bg-sage-400 opacity-60" />}
+      </span>
+      {loading ? "กำลังเชื่อมต่อ" : ok ? `API · ${data!.database}` : "API offline"}
+    </div>
+  );
+}
+
+export function Logo() {
+  return (
+    <div className="flex items-center gap-3">
+      <img src="/logo.svg" alt="" className="h-10 w-10 rounded-2xl shadow-glass" />
+      <div className="leading-tight">
+        <div className="text-[17px] font-extrabold tracking-tight text-ink-900">Next Class</div>
+        <div className="text-[11px] font-medium text-ink-400">Smart Academic Timetable</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Layout({ children }: { children: ReactNode }) {
+  const loc = useLocation();
+  const perms = usePerms();
+  const online = useOnline();
+  const tablet = useMediaQuery("(min-width: 768px) and (max-width: 1279px)");
+  const [collapsed, setCollapsed] = useState<boolean | null>(null);
+  const [more, setMore] = useState(false);
+  const isCollapsed = collapsed ?? tablet;
+  const nav = NAV.filter((n) => !n.admin || perms.isAdmin || !perms.loaded);
+  useEffect(() => setMore(false), [loc.pathname]);
+  const primary = nav.filter((n) => n.mobile);
+  const rest = nav.filter((n) => !n.mobile);
+  return (
+    <div className={cn("min-h-screen transition-[padding] duration-300 print:pl-0", isCollapsed ? "md:pl-24" : "md:pl-72")}>
+      {/* Sidebar: full on desktop, collapsible rail on tablet */}
+      <aside className={cn("fixed inset-y-0 left-0 z-30 hidden p-4 transition-[width] duration-300 md:block print:hidden", isCollapsed ? "w-24" : "w-72")}>
+        <div className="glass flex h-full flex-col p-3">
+          <div className={cn("flex items-center", isCollapsed ? "justify-center" : "justify-between px-2 pt-2")}>
+            {isCollapsed ? <img src="/logo.svg" alt="Next Class" className="h-10 w-10 rounded-2xl shadow-glass" /> : <Logo />}
+          </div>
+          <nav className="mt-6 flex flex-1 flex-col gap-1 overflow-y-auto scrollbar-thin" aria-label="เมนูหลัก">
+            {nav.map(({ to, label, en, icon: Icon }) => (
+              <NavLink key={to} to={to} end={to === "/"} title={isCollapsed ? label : undefined}
+                className={({ isActive }) => cn("group relative flex items-center gap-3 rounded-2xl py-2.5 text-sm font-semibold transition",
+                  isCollapsed ? "justify-center px-0" : "px-3", isActive ? "text-sage-800" : "text-ink-500 hover:bg-white/70 hover:text-ink-900")}>
+                {({ isActive }) => (
+                  <>
+                    {isActive && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-sage-100/80" transition={{ type: "spring", bounce: 0.2, duration: 0.5 }} />}
+                    <Icon size={18} className="relative shrink-0" />
+                    {!isCollapsed && <><span className="relative flex-1">{label}</span><span className="relative text-[10px] font-medium text-ink-300">{en}</span></>}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+          <button onClick={() => setCollapsed(!isCollapsed)} className="mt-2 flex items-center justify-center gap-2 rounded-2xl py-2 text-xs font-semibold text-ink-400 hover:bg-white/70 hover:text-ink-700"
+            aria-label={isCollapsed ? "ขยายแถบเมนู" : "ย่อแถบเมนู"}>
+            {isCollapsed ? <PanelLeftOpen size={18} /> : <><PanelLeftClose size={16} /> ย่อเมนู</>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Top bar */}
+      <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
+        <div className="glass flex items-center justify-between gap-2 px-4 py-3">
+          <div className="md:hidden"><Logo /></div>
+          <div className="hidden min-w-0 truncate text-sm text-ink-500 md:block">
+            Next Class · <span className="font-semibold text-ink-700">Smart Academic Timetable</span>
+          </div>
+          <div className="flex items-center gap-2"><UserMenu /><span className="hidden sm:block"><ApiStatus /></span></div>
+        </div>
+        {!online && <div className="mt-2"><OfflineBanner /></div>}
+      </header>
+
+      <main className="px-4 pb-28 pt-6 sm:px-6 md:px-8 md:pb-10 print:p-0">
+        <AnimatePresence mode="wait">
+          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+            {children}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+
+      {/* Bottom nav (mobile) */}
+      <nav className="fixed inset-x-3 bottom-3 z-30 md:hidden print:hidden" aria-label="เมนูหลัก (มือถือ)">
+        <div className="glass-strong grid grid-cols-5 p-1.5">
+          {primary.map(({ to, short, icon: Icon }) => (
+            <NavLink key={to} to={to} end={to === "/"}
+              className={({ isActive }) => cn("flex flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-semibold",
+                isActive ? "bg-sage-100 text-sage-800" : "text-ink-500")}>
+              <Icon size={19} />
+              {short}
+            </NavLink>
+          ))}
+          <button onClick={() => setMore(true)} className={cn("flex flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-semibold",
+            rest.some((n) => loc.pathname.startsWith(n.to)) ? "bg-sage-100 text-sage-800" : "text-ink-500")} aria-label="เมนูเพิ่มเติม">
+            <Menu size={19} /> เพิ่มเติม
+          </button>
+        </div>
+      </nav>
+      <AnimatePresence>
+        {more && (
+          <motion.div className="fixed inset-0 z-40 bg-ink-900/25 backdrop-blur-sm md:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMore(false)}>
+            <motion.div onClick={(e) => e.stopPropagation()} initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", bounce: 0, duration: 0.3 }}
+              className="glass-strong absolute inset-x-0 bottom-0 rounded-b-none p-4 pb-8">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-sage-200" />
+              <div className="grid grid-cols-3 gap-2">
+                {rest.map(({ to, label, icon: Icon }) => (
+                  <NavLink key={to} to={to} className={({ isActive }) => cn("flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-xs font-semibold",
+                    isActive ? "bg-sage-100 text-sage-800" : "bg-white/70 text-ink-600")}>
+                    <Icon size={20} /> {label}
+                  </NavLink>
+                ))}
+              </div>
+              <div className="mt-3 flex justify-center"><ApiStatus /></div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Teacher / student accounts: a single-page layout (their own timetable + account), no staff menus. */
+export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }) {
+  const online = useOnline();
+  const loc = useLocation();
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
+        <div className="glass flex items-center justify-between gap-2 px-4 py-3">
+          <Logo />
+          <nav className="flex items-center gap-1 text-sm font-semibold" aria-label="เมนูหลัก">
+            <NavLink to="/" end className={({ isActive }) => cn("hidden rounded-2xl px-3 py-1.5 sm:block", isActive || loc.pathname !== "/account" ? "bg-sage-100 text-sage-800" : "text-ink-500 hover:bg-white/70")}>
+              {me.role === "teacher" ? "ตารางสอนของฉัน" : "ตารางเรียนของฉัน"}
+            </NavLink>
+            <UserMenu />
+          </nav>
+        </div>
+        {!online && <div className="mt-2"><OfflineBanner /></div>}
+      </header>
+      <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8 print:p-0">{children}</main>
+    </div>
+  );
+}

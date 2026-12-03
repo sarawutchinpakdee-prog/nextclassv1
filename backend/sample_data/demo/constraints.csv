@@ -1,0 +1,6 @@
+﻿constraint_id,constraint_type,target_type,target_id,day,period,value,priority,note
+C001,unavailable,teacher,T01,MON,1,,hard,ประชุมหมวดภาษาไทยทุกเช้าวันจันทร์
+C002,unavailable,teacher,T09,FRI,8,,hard,คุมกิจกรรมกีฬาสีเย็นวันศุกร์
+C003,max_periods_per_day,teacher,T02,,,5,hard,ครูคอมพิวเตอร์สอนไม่เกิน 5 คาบต่อวัน
+C004,unavailable,class,G06,WED,8,,hard,กิจกรรมชมรมวันพุธคาบสุดท้าย
+C005,preferred,subject,S07,THU,6,,soft,พลศึกษาช่วงบ่ายวันพฤหัสบดี

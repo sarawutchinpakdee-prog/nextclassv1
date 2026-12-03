@@ -1,0 +1,205 @@
+import { filtersToParams } from "./timetable";
+import type {
+  AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
+  ShareCreate, ShareLink, TimetableData, VersionDetail,
+} from "./types4";
+import type {
+  ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
+  ProposalEntries, Role, ValidationReport, VersionInfo, Account, LoginResult, UsersData,
+} from "./types";
+
+// Access: after login the backend gets "Authorization: Bearer <login token>" (user accounts). Before any account
+// exists (local development only) the backend reads X-Role instead. The UI only mirrors the permissions - the backend
+// enforces them on every request.
+const AUTH_KEY = "nextclass.auth";
+export interface AuthState { role: "admin" | "viewer"; token: string; user: string }
+export function getAuth(): AuthState {
+  try {
+    const v = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
+    if (v && typeof v === "object") return { role: v.role === "viewer" ? "viewer" : "admin", token: typeof v.token === "string" ? v.token : "", user: v.user || v.role || "admin" };
+  } catch { /* ignore */ }
+  return { role: "admin", token: "", user: "admin" };
+}
+export function setAuth(a: AuthState) {
+  try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch { /* ignore */ }
+  window.dispatchEvent(new Event("nextclass-auth"));
+}
+export function setToken(token: string) { setAuth({ ...getAuth(), token }); }
+export function clearToken() { if (getAuth().token) setToken(""); }
+function authHeaders(): Record<string, string> {
+  const a = getAuth();
+  if (a.token) return { Authorization: `Bearer ${a.token}` };
+  return { "X-Role": a.role, "X-User": a.user || a.role };
+}
+
+const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "";
+export const API_ROOT = `${BASE}/api`;
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public code?: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_ROOT}${path}`, { ...init, headers: { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) } });
+  } catch {
+    throw new ApiError(0, "เชื่อมต่อ Backend ไม่ได้ (ตรวจสอบว่าเปิด FastAPI ที่พอร์ต 8000)");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    let code: string | undefined;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail : body.detail?.message ?? JSON.stringify(body.detail);
+      code = typeof body.detail === "object" && body.detail ? body.detail.code : undefined;
+    } catch {
+      /* ignore */
+    }
+    if (res.status === 401 && getAuth().token && !path.startsWith("/auth/login")) clearToken();
+    throw new ApiError(res.status, detail, code);
+  }
+  return res.json() as Promise<T>;
+}
+
+function json(body: unknown, method = "POST"): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function form(files: File[]): FormData {
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files", f, f.name));
+  return fd;
+}
+
+export const api = {
+  health: () => request<Health>("/health"),
+  dashboard: () => request<Dashboard>("/dashboard"),
+  datasets: () => request<DatasetInfo[]>("/datasets"),
+  rows: (key: string, q = "", limit = 500) =>
+    request<{ key: string; total: number; rows: Record<string, unknown>[] }>(
+      `/datasets/${key}?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+    ),
+  validateFiles: (files: File[]) => request<ValidationReport>("/import/validate", { method: "POST", body: form(files) }),
+  importFiles: (files: File[]) => request<ImportResult>("/import/commit", { method: "POST", body: form(files) }),
+  loadSample: () => request<ImportResult>("/sample/load", { method: "POST" }),
+  clear: () => request<{ cleared: boolean }>("/data", { method: "DELETE" }),
+  validation: () => request<ValidationReport>("/validation"),
+  history: () => request<ImportLog[]>("/import/history"),
+  sampleFile: async (variant: "clean" | "with_errors", key: string, filename: string): Promise<File> => {
+    const res = await fetch(`${API_ROOT}/sample/files/${variant}/${key}`);
+    if (!res.ok) throw new ApiError(res.status, `โหลด ${filename} ไม่ได้`);
+    return new File([await res.blob()], filename, { type: "text/csv" });
+  },
+  // ---- Accounts
+  login: (username: string, password: string) => request<LoginResult>("/auth/login", json({ username, password })),
+  logout: () => request<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<LoginResult>("/auth/change-password", json({ current_password, new_password })),
+  users: () => request<UsersData>("/users"),
+  createUser: (body: { username: string; display_name: string; role: Role; teacher_id?: string | null; class_id?: string | null; password?: string | null }) =>
+    request<{ user: Account; temporary_password: string | null }>("/users", json(body)),
+  updateUser: (id: number, body: Partial<{ display_name: string; role: Role; teacher_id: string | null; class_id: string | null; active: boolean }>) =>
+    request<Account>(`/users/${id}`, json(body, "PATCH")),
+  resetPassword: (id: number) => request<{ user: Account; temporary_password: string | null }>(`/users/${id}/reset-password`, json({})),
+  unlockUser: (id: number) => request<Account>(`/users/${id}/unlock`, { method: "POST" }),
+  // ---- Phase 3
+  me: () => request<Me>("/auth/me"),
+  copilotStatus: (probe = false) => request<CopilotStatus>(`/copilot/status${probe ? "?probe=true" : ""}`),
+  suggestions: () => request<{ label: string; mutates: boolean }[]>("/copilot/suggestions"),
+  chat: (message: string, conversation_id: string | null) =>
+    request<ChatResponse>("/copilot/chat", json({ message, conversation_id })),
+  proposal: (id: number) => request<Proposal>(`/proposals/${id}`),
+  preview: (id: number) => request<Proposal>(`/proposals/${id}/preview`, json({})),
+  apply: (id: number) => request<{ applied: boolean; version_no: number }>(`/proposals/${id}/apply`, { method: "POST" }),
+  reject: (id: number) => request<Proposal>(`/proposals/${id}/reject`, json({})),
+  proposalEntries: (id: number, key: string) => request<ProposalEntries>(`/proposals/${id}/entries?view=class&key=${encodeURIComponent(key)}`),
+  versions: () => request<{ current: VersionInfo | null; implicit_current: boolean; current_run_id: number | null; versions: VersionInfo[] }>("/versions"),
+  adopt: (run_id: number) => request<VersionInfo>("/versions/adopt", json({ run_id })),
+  undo: () => request<VersionInfo>("/versions/undo", { method: "POST" }),
+  dynamicConstraints: () => request<DynamicConstraintRow[]>("/constraints/dynamic"),
+  // ---- Phase 4
+  overview: () => request<Overview>("/overview"),
+  timetable: (sel: RunSel = {}) => request<TimetableData>(`/timetable${selQS(sel)}`),
+  analytics: (sel: RunSel = {}) => request<AnalyticsData>(`/analytics${selQS(sel)}`),
+  historyList: () => request<HistoryData>("/history"),
+  historyDetail: (id: number) => request<VersionDetail>(`/history/${id}`),
+  compare: (a: number, b: number) => request<CompareData>(`/history/compare?a=${a}&b=${b}`),
+  restore: (id: number, note?: string) => request<HistVersion>(`/history/${id}/restore`, json({ confirm: true, note: note || null })),
+  generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string }>("/schedules/generate", json(body)),
+  runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null }>(`/schedules/${id}/status`),
+  shareList: () => request<ShareLink[]>("/share"),
+  shareCreate: (body: ShareCreate) => request<ShareLink>("/share", json(body)),
+  shareRevoke: (id: number) => request<ShareLink>(`/share/${id}/revoke`, { method: "POST" }),
+  publicView: (token: string) => publicRequest<PublicData>(`/public/${encodeURIComponent(token)}`),
+  /** Download an export with the same filter parameters as the timetable (sent with auth headers, saved as a file). */
+  exportFile: (fmt: ExportFormat, view: ExportView, filters: FilterState, sel: RunSel = {}) =>
+    downloadBlob(`${API_ROOT}/export/${fmt}?${exportQS(view, filters, sel)}`, true),
+  publicExport: (token: string, fmt: ExportFormat, filters: FilterState) =>
+    downloadBlob(`${API_ROOT}/public/${encodeURIComponent(token)}/export/${fmt}?${exportQS("full", filters, {})}`, false),
+  datasetExport: (key: string) => downloadBlob(`${API_ROOT}/datasets/${key}/export`, true),
+  templateUrl: (key: string) => `${API_ROOT}/datasets/${key}/template`,
+  exportUrl: (key: string) => `${API_ROOT}/datasets/${key}/export`,
+};
+
+function selQS(sel: RunSel): string {
+  const p = new URLSearchParams();
+  if (sel.version_id != null) p.set("version_id", String(sel.version_id));
+  if (sel.run_id != null) p.set("run_id", String(sel.run_id));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+function exportQS(view: ExportView, filters: FilterState, sel: RunSel): string {
+  const p = filtersToParams(filters);
+  p.set("view", view);
+  if (sel.version_id != null) p.set("version_id", String(sel.version_id));
+  return p.toString();
+}
+
+/** Public viewer requests never carry role headers or tokens. */
+async function publicRequest<T>(path: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_ROOT}${path}`);
+  } catch {
+    throw new ApiError(0, "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    let code: string | undefined;
+    try { const b = await res.json(); msg = b.detail?.message ?? b.detail ?? msg; code = b.detail?.code; } catch { /* ignore */ }
+    throw new ApiError(res.status, msg, code);
+  }
+  return res.json() as Promise<T>;
+}
+
+async function downloadBlob(url: string, withAuth: boolean): Promise<{ filename: string; rows: number | null }> {
+  let res: Response;
+  try {
+    res = await fetch(url, withAuth ? { headers: authHeaders() } : undefined);
+  } catch {
+    throw new ApiError(0, "เชื่อมต่อ Backend ไม่ได้");
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { const b = await res.json(); msg = typeof b.detail === "string" ? b.detail : b.detail?.message ?? msg; } catch { /* ignore */ }
+    throw new ApiError(res.status, msg);
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="([^"]+)"/i.exec(cd);
+  const filename = m ? decodeURIComponent(m[1]) : "next-class-export";
+  const blob = await res.blob();
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 4000);
+  const rows = res.headers.get("X-Export-Rows");
+  return { filename, rows: rows ? Number(rows) : null };
+}

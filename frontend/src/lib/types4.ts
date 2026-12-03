@@ -1,0 +1,116 @@
+import type { AccountScope } from "./types";
+// Phase 4 types — mirror backend/app/routers/phase4.py
+import type { Permissions } from "./types";
+
+export type CourseType = "theory" | "practical";
+export interface Entry {
+  id: string;
+  assignment_id: string;
+  slot_id: string;
+  day: string;
+  period: number;
+  start_time: string;
+  end_time: string;
+  subject_id: string;
+  subject_name: string;
+  department: string;
+  course_type: CourseType;
+  class_id: string;
+  class_name: string;
+  teacher_id: string;
+  teacher_name: string;
+  room_id: string;
+  room_name: string;
+  room_type: string;
+  building: string;
+}
+export interface Slot { slot_id: string; day: string; period: number; start_time: string; end_time: string; slot_type: string }
+export interface Opt { id: string; name: string }
+export interface Options { groups: Opt[]; teachers: Opt[]; rooms: Opt[]; subjects: Opt[]; course_types: Opt[] }
+export interface VersionRef { run_id: number; version_id: number | null; version_no: number | null; is_current: boolean; total_score: number | null; solver_status: string | null; created_at: string }
+export interface TimetableData extends VersionRef {
+  entries: Entry[]; total: number; filtered: boolean; days: string[]; periods: number[]; slots: Slot[]; options: Options;
+  scope?: AccountScope | null;
+}
+export interface RunSel { version_id?: number | null; run_id?: number | null }
+
+export interface FilterState {
+  groups: string[]; teachers: string[]; rooms: string[]; subjects: string[]; days: string[]; periods: number[];
+  course_types: string[]; q: string;
+}
+export type ExportFormat = "csv" | "xlsx" | "pdf";
+export type ExportView = "full" | "group" | "teacher" | "room";
+
+export interface Activity { at: string; kind: "audit" | "import" | "run"; action: string; title: string; user: string | null; outcome: string }
+export interface WorkloadRow { id: string; name: string; periods: number; max: number; load_pct: number }
+export interface RoomTypeUse { type: string; rooms: number; uses: number; available: number; utilization: number }
+export interface Overview {
+  counts: Record<string, number>;
+  has_dataset: boolean;
+  dataset: null | { fingerprint: string; quality_score: number; issues: { errors: number; warnings: number; infos: number }; ok: boolean; required_periods: number; class_slots: number; last_import: { at: string; source: string; rows: number } | null };
+  schedule: null | (VersionRef & {
+    implicit: boolean; hard_passed: boolean | null; scheduled_periods: number; required_periods: number; completion_pct: number;
+    dataset_changed: boolean; per_day: Record<string, number>; course_types: Record<CourseType, number>;
+    workload: WorkloadRow[] | null; workload_distribution: { range: string; teachers: number }[];
+    workload_summary: { mean: number; stdev: number; min: number; max: number; workload_balance: number; teaching: number; teachers: number; over_max: number };
+    room_utilization: { overall: number; by_type: RoomTypeUse[]; most_used: RoomRow[]; unused: number };
+    compactness: number; group_gaps: number;
+  });
+  latest_run: null | { id: number; state: string; solver_status: string | null; schedule_status: string | null; created_at: string; total_score: number | null };
+  versions: number;
+  share_links_active: number | null;
+  recent_activity: Activity[];
+  permissions: Permissions;
+  role: string;
+}
+
+export interface GroupRow { id: string; name: string; periods_week: number; hours_week: number; per_day: Record<string, number>; heaviest_day: string | null; heaviest_day_periods: number; lightest_day: string | null; free_slots: number; gaps: number; gap_detail: { day: string; gaps: number; free_periods: number[] }[]; compactness: number; balance: number }
+export interface TeacherRow { id: string; name: string; department: string; periods_week: number; hours_week: number; max_periods_week: number; load_pct: number; per_day: Record<string, number>; max_per_day: number; max_consecutive: number; gaps: number; free_periods: number; teaching_days: number; balance: number | null; groups: number; subjects: number }
+export interface RoomRow { id: string; name: string; room_type: string; building: string; capacity: number; uses: number; utilization: number; per_day: Record<string, number> }
+export interface AnalyticsData extends VersionRef {
+  allowed_sections: string[];
+  group: null | { days: string[]; capacity_per_week: number; groups: GroupRow[]; summary: { groups: number; total_gaps: number; avg_periods_week: number; compactness: number; groups_with_gaps: number } };
+  teacher: null | { days: string[]; teachers: TeacherRow[]; distribution: { range: string; teachers: number }[]; summary: { teachers: number; teaching: number; mean: number; stdev: number; min: number; max: number; workload_balance: number; daily_balance: number; over_max: number; total_gaps: number; max_consecutive: number } };
+  room: null | { days: string[]; periods: number[]; capacity_per_room: number; rooms: RoomRow[]; heatmap: Record<string, Record<string, number>>; room_count: number; by_type: RoomTypeUse[]; most_used: RoomRow[]; least_used: RoomRow[]; unused: string[]; summary: { rooms: number; uses: number; utilization: number; peak: [string, string, number] | null } };
+  quality: null | {
+    hard_passed: boolean | null; hard_checks: { id: string; label: string; passed: boolean; violations: number }[];
+    soft_scores: { id: string; label: string; score: number; weight: number; penalty: number }[];
+    total_score: number | null; soft_score: number | null; compactness: number;
+    gap_analysis: { group_gaps: number; groups_with_gaps: number; teacher_gaps: number };
+    workload_balance: number; daily_balance: number; solver_status: string | null; runtime_seconds: number | null;
+    metrics: { constraint_satisfaction?: { pct: number; hard_passed: number; hard_total: number }; teacher_workload_balance?: number; student_gap_score?: number; schedule_compactness?: number; practical_block_quality?: number; room_utilization?: { pct: number } };
+  };
+}
+
+export interface HistVersion {
+  id: number; version_no: number; run_id: number; created_at: string; created_by: string; source: string; note: string | null;
+  proposal_id: number | null; parent_version_id: number | null; is_current: boolean; total_score: number | null;
+  solver_status: string | null; hard_passed: boolean | null; runtime_seconds: number | null; entries: number; snapshot_available: boolean;
+  constraint_summary: { hard_checks: number; hard_passed: number; dynamic: number; dynamic_hard: number; dynamic_soft: number };
+}
+export interface RunRow { id: number; state: string; solver_status: string | null; schedule_status: string | null; total_score: number | null; created_at: string; runtime_seconds: number | null; message: string | null; in_version: boolean }
+export interface HistoryData { current_version_id: number | null; can_undo: boolean; versions: HistVersion[]; runs: RunRow[]; permissions: { restore: boolean; generate: boolean } }
+export interface VersionDetail extends HistVersion {
+  hard_checks: { id: string; label: string; passed: boolean; violations: number }[];
+  soft_scores: { id: string; label: string; score: number; weight: number }[];
+  constraints: { id: string; type: string; label?: string; hard?: boolean }[];
+  snapshot: { entries: number; groups: number; teachers: number; rooms: number; per_day: Record<string, number> };
+}
+export interface Loc { day: string; period: number; slot_id: string; room_id: string; teacher_id: string; teacher_name?: string; room_name?: string }
+export interface Change { assignment_id: string; subject_id: string; subject_name: string; class_id: string; class_name: string; from: Loc | null; to: Loc | null; fields: string[] }
+export interface CompareData {
+  a: HistVersion; b: HistVersion; score_delta: number | null; same_snapshot: boolean;
+  diff: { changes: Change[]; summary: { lessons_before: number; lessons_after: number; changed: number; moved_slot: number; room_changed: number; teacher_changed: number; unchanged: number; teachers_affected: string[]; groups_affected: string[] } };
+  constraints: { added: { id: string; type: string; label?: string }[]; removed: { id: string; type: string; label?: string }[] };
+}
+
+export interface ShareLink {
+  id: number; token: string; path: string; scope_type: "group" | "teacher" | "room" | "all"; scope_id: string | null; scope_name: string | null;
+  label: string | null; allow_export: boolean; state: "active" | "revoked" | "expired"; pinned_version_no: number | null;
+  created_by: string; created_at: string; expires_at: string | null; revoked_at: string | null; access_count: number; last_accessed_at: string | null;
+}
+export interface ShareCreate { scope_type: ShareLink["scope_type"]; scope_id: string | null; label: string | null; expires_in_days: number | null; never_expires: boolean; allow_export: boolean; pin_current_version: boolean }
+export interface PublicData {
+  link: { scope_type: ShareLink["scope_type"]; scope_id: string | null; scope_name: string | null; label: string | null; allow_export: boolean; expires_at: string | null };
+  version_no: number | null; updated_at: string; entries: Entry[]; total: number; days: string[]; periods: number[]; slots: Slot[]; options: Options; read_only: true;
+}

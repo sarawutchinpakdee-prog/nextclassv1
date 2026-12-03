@@ -1,0 +1,9 @@
+﻿constraint_id,constraint_type,target_type,target_id,day,period,value,priority,note
+C001,unavailable,teacher,T999,MON,1,,hard,ประชุมกลุ่มสาระคณิตศาสตร์
+C002,unavailable,teacher,T006,TUE,7,,hard,ดูแลห้องปฏิบัติการ
+C003,max_periods_per_day,teacher,T015,,,five,hard,ครูต่างชาติสอนไม่เกิน 5 คาบ/วัน
+C004,preferred,subject,พ21102,,6,,soft,พลศึกษาช่วงบ่าย
+C005,no_consecutive,subject,ค21101,,,,soft,ไม่เรียนคณิตติดกัน
+C006,fixed_slot,class,M1-1,FRI,7,ก21901,hard,แนะแนว ม.1/1
+C007,unavailable,room,GYM1,FRI,6,,hard,ปิดปรับปรุง
+C008,max_periods_per_day,class,M3-1,,,6,soft,นักเรียน ม.3 ไม่ควรเรียนเกิน 6 คาบ/วัน

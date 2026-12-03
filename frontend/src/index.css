@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    @apply bg-paper text-ink-900 font-sans min-h-screen;
+    background-image:
+      radial-gradient(60rem 40rem at 110% -10%, rgba(169, 194, 170, 0.35), transparent 60%),
+      radial-gradient(50rem 30rem at -10% 110%, rgba(205, 219, 205, 0.45), transparent 60%);
+    background-attachment: fixed;
+  }
+  ::selection { @apply bg-sage-200; }
+}
+
+@layer components {
+  .glass {
+    @apply bg-white/70 backdrop-blur-xl border border-white/80 shadow-glass rounded-3xl min-w-0;
+  }
+  .glass-strong { @apply bg-white/85 backdrop-blur-xl border border-white shadow-lift rounded-3xl; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition
+      disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-400;
+  }
+  .btn-primary { @apply btn bg-sage-600 text-white hover:bg-sage-700 shadow-sm; }
+  .btn-ghost { @apply btn bg-white/70 text-ink-700 border border-sage-100 hover:bg-white hover:border-sage-200; }
+  .btn-danger { @apply btn bg-white/70 text-rose-600 border border-rose-100 hover:bg-rose-50; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  .label { @apply text-xs font-semibold uppercase tracking-wider text-ink-400; }
+}
+
+.scrollbar-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: #cddbcd; border-radius: 99px; }
+
+/* Phase 4: print-friendly timetable */
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  body { background: #fff !important; }
+  .glass, .glass-strong { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; border-color: #e6ede6 !important; }
+  table { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

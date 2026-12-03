@@ -1,0 +1,19 @@
+﻿Teacher ID,name,departmnt,max_periods_per_week,email
+T001,ครูสมศรี วงศ์ไทย,ภาษาไทย,20,t001@nextclass-school.ac.th
+T002,ครูประภา ศรีสุข,ภาษาไทย,20,t002@nextclass-school.ac.th
+T003,ครูสมชาย ใจดี,คณิตศาสตร์,๑๘,t003@nextclass-school.ac.th
+T004,ครูวิไลวรรณ แก้วมณี,คณิตศาสตร์,18,t004@nextclass-school.ac.th
+T005,ครูธนากร บุญมา,คณิตศาสตร์,18,not-an-email
+T006,ครูนภัสสร ทองคำ,วิทยาศาสตร์และเทคโนโลยี,20,t006@nextclass-school.ac.th
+T007,ครูกิตติพงษ์ รุ่งเรือง,วิทยาศาสตร์และเทคโนโลยี,20,t007@nextclass-school.ac.th
+T008,ครูอรวรรณ จันทร์เพ็ญ,สังคมศึกษา ศาสนาและวัฒนธรรม,20,t008@nextclass-school.ac.th
+T009,ครูพิชัย สายทอง,สังคมศึกษา ศาสนาและวัฒนธรรม,18,t009@nextclass-school.ac.th
+T010,ครูณัฐวุฒิ แข็งแรง,สุขศึกษาและพลศึกษา,18,t010@nextclass-school.ac.th
+T011,ครูศิริพร งามตา,ศิลปะ,18,t011@nextclass-school.ac.th
+T012,ครูชัยวัฒน์ เสียงใส,ศิลปะ,18,t012@nextclass-school.ac.th
+T013,ครูปิยะ ดิจิทัล,วิทยาศาสตร์และเทคโนโลยี,20,t013@nextclass-school.ac.th
+T014,ครูมาลี ขยันงาน,การงานอาชีพ,18,t014@nextclass-school.ac.th
+T015,Mr. John Carter,ภาษาต่างประเทศ,20,john.c@nextclass-school.ac.th
+T016,ครูสุนิสา ภาษาดี,ภาษาต่างประเทศ,20,t016@nextclass-school.ac.th
+T017,ครูรัตนา ใจกว้าง,กิจกรรมพัฒนาผู้เรียน,18,t017@nextclass-school.ac.th
+T003,ครูซ้ำ รหัสเดิม,ภาษาไทย,20,

@@ -1,0 +1,2 @@
+# Production extras (PostgreSQL driver). Install together with requirements.txt.
+psycopg[binary]==3.2.3

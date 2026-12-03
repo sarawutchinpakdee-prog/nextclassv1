@@ -1,0 +1,16 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+sqlalchemy==2.0.36
+ortools==9.12.4544
+pydantic==2.10.4
+pydantic-settings==2.7.1
+python-multipart==0.0.20
+# user accounts: password hashing + login tokens
+bcrypt==4.2.1
+PyJWT==2.10.1
+# PostgreSQL (optional, production): psycopg[binary]==3.2.3
+httpx==0.28.1
+# Phase 4: exports
+openpyxl==3.1.5
+fpdf2==2.9.0
+uharfbuzz==0.57.0
