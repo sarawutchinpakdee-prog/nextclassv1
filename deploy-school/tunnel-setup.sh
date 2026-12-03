@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # เปิด/ปิด Cloudflare Tunnel ให้เข้าเว็บจากนอกโรงเรียนด้วย HTTPS (ดูขั้นตอนใน TUNNEL_CLOUDFLARE.md)
-#   sudo bash ./tunnel-setup.sh              วาง token (หรือวางคำสั่งติดตั้งทั้งบรรทัดจาก Cloudflare ก็ได้)
-#   sudo bash ./tunnel-setup.sh http2        เหมือนข้างบน แต่บังคับใช้ TCP (ถ้าไฟร์วอลล์โรงเรียนบล็อก UDP)
-#   sudo bash ./tunnel-setup.sh status       ดูว่า tunnel ต่อกับ Cloudflare ติดหรือยัง
-#   sudo bash ./tunnel-setup.sh off          ปิด tunnel (ในโรงเรียนยังเข้าได้ตามปกติ)
+#   bash ./tunnel-setup.sh              วาง token (หรือวางคำสั่งติดตั้งทั้งบรรทัดจาก Cloudflare ก็ได้)
+#   bash ./tunnel-setup.sh http2        เหมือนข้างบน แต่บังคับใช้ TCP (ถ้าไฟร์วอลล์โรงเรียนบล็อก UDP)
+#   bash ./tunnel-setup.sh status       ดูว่า tunnel ต่อกับ Cloudflare ติดหรือยัง
+#   bash ./tunnel-setup.sh off          ปิด tunnel (ในโรงเรียนยังเข้าได้ตามปกติ)
 set -euo pipefail
 cd "$(dirname "$0")"
+# เป็น root อยู่แล้ว (เช่น Console ของ Proxmox CT) ก็รันได้เลย ไม่ใช่ root ถึงจะขอสิทธิ์ผ่าน sudo ให้เอง
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then exec sudo bash "./$(basename "$0")" "$@"; fi
+  echo "ต้องรันในฐานะ root: พิมพ์  su -  ใส่รหัส root แล้วรัน  bash ./$(basename "$0")  อีกครั้ง"; exit 1
+fi
 
-if [ "$(id -u)" -ne 0 ]; then echo "กรุณารันด้วย sudo:  sudo bash ./tunnel-setup.sh  (ถ้าเป็น root อยู่แล้ว: bash ./tunnel-setup.sh)"; exit 1; fi
 [ -f .env ] || { echo "ไม่พบไฟล์ .env — ต้องติดตั้งระบบด้วย ./install.sh ก่อน"; exit 1; }
-grep -q "8081" Caddyfile || { echo "ไฟล์ในเครื่องนี้ยังเป็นรุ่นเก่า (Caddyfile ไม่มีพอร์ต 8081) — อัปเดตโค้ดก่อน: sudo bash ./update.sh"; exit 1; }
+grep -q "8081" Caddyfile || { echo "ไฟล์ในเครื่องนี้ยังเป็นรุ่นเก่า (Caddyfile ไม่มีพอร์ต 8081) — อัปเดตโค้ดก่อน: bash ./update.sh"; exit 1; }
 
 # ตั้งค่า KEY=VALUE ใน .env (แทนบรรทัดเดิม หรือเพิ่มท้ายไฟล์) โดยไม่ต้องห่วงอักขระพิเศษใน token
 set_env() {
@@ -38,8 +42,8 @@ wait_connected() {
     fi
     sleep 2
   done
-  echo "!! ยังต่อไม่ติดภายใน 60 วินาที  ดู log:  sudo docker compose logs tunnel --tail 30"
-  echo "   ถ้าเห็น 'failed to dial' หรือ 'timeout' อาจโดนไฟร์วอลล์บล็อก UDP ลอง:  sudo bash ./tunnel-setup.sh http2"
+  echo "!! ยังต่อไม่ติดภายใน 60 วินาที  ดู log:  docker compose logs tunnel --tail 30"
+  echo "   ถ้าเห็น 'failed to dial' หรือ 'timeout' อาจโดนไฟร์วอลล์บล็อก UDP ลอง:  bash ./tunnel-setup.sh http2"
   return 1
 }
 
@@ -48,7 +52,7 @@ case "${1:-}" in
     set_env COMPOSE_PROFILES ""
     docker compose --profile tunnel stop tunnel >/dev/null 2>&1 || true
     docker compose --profile tunnel rm -f tunnel >/dev/null 2>&1 || true
-    echo "ปิด tunnel แล้ว (token ยังเก็บไว้ใน .env เปิดใหม่ได้ด้วย sudo bash ./tunnel-setup.sh แล้วกด Enter)"
+    echo "ปิด tunnel แล้ว (token ยังเก็บไว้ใน .env เปิดใหม่ได้ด้วย bash ./tunnel-setup.sh แล้วกด Enter)"
     exit 0;;
   status)
     docker compose --profile tunnel ps tunnel

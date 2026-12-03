@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# ติดตั้ง Next Class บน Ubuntu / Debian (VM หรือ Proxmox CT) รันครั้งแรกครั้งเดียว:   sudo bash ./install.sh
-#   (ถ้าเข้าเป็น root อยู่แล้ว เช่นใน CT Debian ที่ยังไม่มี sudo:  bash ./install.sh)
+# ติดตั้ง Next Class บน Ubuntu / Debian (VM หรือ Proxmox CT) รันครั้งแรกครั้งเดียว:   bash ./install.sh
+#   (เป็น root อยู่แล้วไม่ต้องมี sudo · ไม่ใช่ root สคริปต์จะเรียก sudo ให้เอง)
 # - ลง Docker ถ้ายังไม่มี
 # - สร้าง .env พร้อมรหัสผ่านฐานข้อมูล / JWT_SECRET / รหัส Admin แบบสุ่ม
 # - build และเปิดระบบ แล้วพิมพ์ที่อยู่เว็บ + รหัส Admin ให้
 set -euo pipefail
 cd "$(dirname "$0")"
+# เป็น root อยู่แล้ว (เช่น Console ของ Proxmox CT) ก็รันได้เลย ไม่ใช่ root ถึงจะขอสิทธิ์ผ่าน sudo ให้เอง
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then exec sudo bash "./$(basename "$0")" "$@"; fi
+  echo "ต้องรันในฐานะ root: พิมพ์  su -  ใส่รหัส root แล้วรัน  bash ./$(basename "$0")  อีกครั้ง"; exit 1
+fi
 
-if [ "$(id -u)" -ne 0 ]; then echo "กรุณารันด้วย sudo:  sudo bash ./install.sh  (หรือเข้าเป็น root แล้วรัน bash ./install.sh)"; exit 1; fi
 
 # Proxmox CT (LXC) ต้องเปิด Nesting (และ keyctl ถ้าเป็น Unprivileged) ไม่งั้น Docker ทำงานไม่ได้
 VIRT=$(systemd-detect-virt -c 2>/dev/null || true)
@@ -16,7 +20,7 @@ if [ "$VIRT" = "lxc" ]; then echo "ตรวจพบว่าเป็น Proxm
 ct_help() {
   echo
   echo "!! Docker ใน CT นี้ทำงานไม่ได้ — ที่ Proxmox: เลือก CT -> Options -> Features -> ติ๊ก nesting และ keyctl"
-  echo "   แล้ว Shutdown/Start CT ใหม่ จากนั้นรัน sudo bash ./install.sh อีกครั้ง (ดูคู่มือหัวข้อ \"ติดตั้งใน CT\")"
+  echo "   แล้ว Shutdown/Start CT ใหม่ จากนั้นรัน bash ./install.sh อีกครั้ง (ดูคู่มือหัวข้อ \"ติดตั้งใน CT\")"
 }
 
 command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y ca-certificates curl; }

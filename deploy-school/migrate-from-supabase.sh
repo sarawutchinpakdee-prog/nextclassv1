@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# ย้ายข้อมูลทั้งหมดจาก Supabase (เว็บเดิมบน Render) มาเครื่องโรงเรียน:   sudo bash ./migrate-from-supabase.sh
+# ย้ายข้อมูลทั้งหมดจาก Supabase (เว็บเดิมบน Render) มาเครื่องโรงเรียน:   bash ./migrate-from-supabase.sh
 # ข้อมูลในเครื่องนี้จะถูกแทนที่ทั้งหมด (รวมบัญชีผู้ใช้ — ใช้ชื่อ/รหัสผ่านเดิมจากเว็บเก่าเข้าได้เลย)
 #
 # วิธีหลัก: ใช้สคริปต์ของระบบเอง (backend/scripts/db_backup.py) ดึงทุกตารางเป็นไฟล์ JSON แล้วนำเข้า
 # ไม่ขึ้นกับเวอร์ชัน PostgreSQL และตรวจนับแถวให้อัตโนมัติ
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -f .env ] || { echo "ยังไม่ได้ติดตั้ง — รัน sudo bash ./install.sh ก่อน"; exit 1; }
+# เป็น root อยู่แล้ว (เช่น Console ของ Proxmox CT) ก็รันได้เลย ไม่ใช่ root ถึงจะขอสิทธิ์ผ่าน sudo ให้เอง
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then exec sudo bash "./$(basename "$0")" "$@"; fi
+  echo "ต้องรันในฐานะ root: พิมพ์  su -  ใส่รหัส root แล้วรัน  bash ./$(basename "$0")  อีกครั้ง"; exit 1
+fi
+[ -f .env ] || { echo "ยังไม่ได้ติดตั้ง — รัน bash ./install.sh ก่อน"; exit 1; }
 mkdir -p backups
 
 SRC="${SUPABASE_DB_URL:-}"

@@ -164,7 +164,7 @@ scp nextclass.zip teacher@192.168.1.50:~
 ## ขั้นที่ 6 · ติดตั้งและเปิดระบบ
 
 ```bash
-sudo bash ./install.sh
+bash ./install.sh
 ```
 
 สคริปต์จะลง Docker, สร้างไฟล์ `.env` พร้อมรหัสผ่านฐานข้อมูล / คีย์ลงชื่อเข้าใช้ / รหัส Admin แบบสุ่ม แล้ว build ระบบ
@@ -184,7 +184,7 @@ sudo bash ./install.sh
 
 ```bash
 nano .env                     # แก้แล้วกด Ctrl+O, Enter, Ctrl+X
-sudo docker compose up -d     # ให้ระบบอ่านค่าใหม่
+docker compose up -d     # ให้ระบบอ่านค่าใหม่
 ```
 
 ### ชื่อเว็บแทน IP (ไม่บังคับ)
@@ -199,7 +199,7 @@ sudo docker compose up -d     # ให้ระบบอ่านค่าให
 2. บนเซิร์ฟเวอร์:
 
 ```bash
-sudo bash ./migrate-from-supabase.sh
+bash ./migrate-from-supabase.sh
 ```
 
 วาง URI เมื่อถูกถาม (ไม่แสดงตอนพิมพ์) สคริปต์จะสำรองข้อมูลเครื่องนี้ก่อน → ดึงทุกตารางจาก Supabase →
@@ -208,7 +208,7 @@ sudo bash ./migrate-from-supabase.sh
 **หลังย้าย** บัญชีผู้ใช้ทั้งหมดมาจากเว็บเดิม: Admin ใช้ชื่อ/รหัสเดิม (รหัสสุ่มจากขั้นที่ 6 ใช้ไม่ได้แล้ว)
 ข้อมูลบน Supabase ไม่ถูกลบ ปิด Render/Vercel ได้เมื่อแน่ใจว่าเครื่องโรงเรียนใช้งานได้ดี
 
-> ทางสำรอง (ถ้าสคริปต์ด้านบนใช้ไม่ได้): `pg_dump` จาก Supabase เป็นไฟล์ `.dump` วางใน `backups/` แล้ว `sudo bash ./restore.sh backups/ไฟล์.dump`
+> ทางสำรอง (ถ้าสคริปต์ด้านบนใช้ไม่ได้): `pg_dump` จาก Supabase เป็นไฟล์ `.dump` วางใน `backups/` แล้ว `bash ./restore.sh backups/ไฟล์.dump`
 
 ## ขั้นที่ 8 · (ไม่บังคับ) เปิดให้เข้าจากนอกโรงเรียนด้วย HTTPS — Cloudflare Tunnel
 
@@ -217,7 +217,7 @@ sudo bash ./migrate-from-supabase.sh
 
 1. ตรวจ/ย้าย DNS ของโดเมนมา Cloudflare
 2. <https://one.dash.cloudflare.com> → **Networks → Tunnels → Create a tunnel** → Cloudflared → ชื่อ `nextclass` → คัดลอกคำสั่งติดตั้ง
-3. บนเซิร์ฟเวอร์ `sudo bash ./tunnel-setup.sh` แล้ววางคำสั่งนั้น (สคริปต์ดึง token และเปิด tunnel ให้)
+3. บนเซิร์ฟเวอร์ `bash ./tunnel-setup.sh` แล้ววางคำสั่งนั้น (สคริปต์ดึง token และเปิด tunnel ให้)
 4. กลับไปที่ Cloudflare → **Public Hostname → Add**: Subdomain `nextclass` · Domain `rvc.ac.th` · Service **HTTP** · URL **`caddy:8081`**
 5. เปิด `https://nextclass.rvc.ac.th` จากมือถือ (4G) ได้เลย
 
@@ -227,32 +227,34 @@ sudo bash ./migrate-from-supabase.sh
 
 ## การใช้งานประจำ (พิมพ์ในโฟลเดอร์ `nextclass/deploy-school`)
 
+เข้าเป็น root (เช่น Console ของ CT) พิมพ์ตามตารางได้เลย ถ้าเข้าเป็นผู้ใช้อื่น ให้ใส่ `sudo` หน้าคำสั่ง `docker` (สคริปต์ `.sh` ขอสิทธิ์ให้เอง)
+
 | ต้องการ | คำสั่ง |
 |---|---|
-| ดูสถานะ | `sudo docker compose ps` |
-| ดู error ล่าสุดของเว็บ | `sudo docker compose logs app --tail 50` |
-| สำรองข้อมูลทันที | `sudo bash ./backup-now.sh` |
+| ดูสถานะ | `docker compose ps` |
+| ดู error ล่าสุดของเว็บ | `docker compose logs app --tail 50` |
+| สำรองข้อมูลทันที | `bash ./backup-now.sh` |
 | ดูไฟล์สำรอง | `ls -lh backups` |
-| คืนค่าข้อมูล | `sudo bash ./restore.sh backups/nextclass-YYYYmmdd-HHMMSS.dump` |
-| อัปเดตโค้ดใหม่ | `sudo bash ./update.sh` |
-| รีสตาร์ตระบบ | `sudo docker compose restart` |
-| ลืมรหัส Admin | `sudo docker compose exec app python -m app.create_admin --username admin --reset --generate` |
+| คืนค่าข้อมูล | `bash ./restore.sh backups/nextclass-YYYYmmdd-HHMMSS.dump` |
+| อัปเดตโค้ดใหม่ | `bash ./update.sh` |
+| รีสตาร์ตระบบ | `docker compose restart` |
+| ลืมรหัส Admin | `docker compose exec app python -m app.create_admin --username admin --reset --generate` |
 
 - ระบบเปิดเองเมื่อเครื่องรีบูต (VM ตั้ง Start at boot, Docker ตั้ง restart อัตโนมัติ)
 - **สำรองนอกเครื่อง**: ไฟล์ใน `backups/` อยู่ใน VM เดียวกัน ถ้าดิสก์เสียจะหายด้วย ควรคัดลอกออกเป็นระยะ เช่นจาก Windows:
   `scp -r teacher@192.168.1.50:~/nextclass/deploy-school/backups .`
   หรือตั้ง **Backup** ของ VM ใน Proxmox (Datacenter → Backup → Add, รายสัปดาห์) ถ้ามี storage สำรอง
 - ไฟล์ `.env` เก็บรหัสผ่านทั้งหมด อย่าส่งต่อหรืออัปขึ้น GitHub (ถูกกันไว้ใน `.gitignore` แล้ว)
-- เปลี่ยนเวลาสำรอง / จำนวนวันที่เก็บ: แก้ `BACKUP_TIME`, `BACKUP_KEEP_DAYS` ใน `.env` แล้ว `sudo docker compose up -d`
+- เปลี่ยนเวลาสำรอง / จำนวนวันที่เก็บ: แก้ `BACKUP_TIME`, `BACKUP_KEEP_DAYS` ใน `.env` แล้ว `docker compose up -d`
 
 ## แก้ปัญหาที่พบบ่อย
 
 | อาการ | วิธีแก้ |
 |---|---|
-| เปิดเว็บไม่ขึ้นเลย | ping IP เครื่องได้ไหม · `sudo docker compose ps` ทุกตัวต้อง Up · เครื่องครูอยู่วงแลนเดียวกันหรือไม่ |
-| ขึ้น 502 Bad Gateway | แอปกำลังเริ่มหรือล้ม → `sudo docker compose logs app --tail 50` |
+| เปิดเว็บไม่ขึ้นเลย | ping IP เครื่องได้ไหม · `docker compose ps` ทุกตัวต้อง Up · เครื่องครูอยู่วงแลนเดียวกันหรือไม่ |
+| ขึ้น 502 Bad Gateway | แอปกำลังเริ่มหรือล้ม → `docker compose logs app --tail 50` |
 | `install.sh` แจ้งว่า Docker ใน CT ทำงานไม่ได้ | เปิด nesting + keyctl ที่ Options → Features แล้ว Shutdown/Start CT ใหม่ (ดูหัวข้อติดตั้งใน CT) |
 | `install.sh` หยุดตอน build | อินเทอร์เน็ตของเครื่องถูกบล็อก → ให้ไอทีอนุญาต `pypi.org`, `registry.npmjs.org`, `docker.io`, `download.docker.com` |
-| พอร์ต 80 ถูกใช้แล้ว | ใน `.env` ตั้ง `HTTP_PORT=8080` → `sudo docker compose up -d` → เข้า `http://IP:8080` |
+| พอร์ต 80 ถูกใช้แล้ว | ใน `.env` ตั้ง `HTTP_PORT=8080` → `docker compose up -d` → เข้า `http://IP:8080` |
 | ย้ายข้อมูลแล้วต่อ Supabase ไม่ได้ | ใช้ URI แบบ **Session pooler** พอร์ต 5432 และใส่รหัสผ่านถูกต้อง |
 | จัดตารางช้า | เพิ่ม CPU ของ VM (Hardware → Processors) แล้วตั้ง `SOLVER_NUM_WORKERS` ให้เท่าจำนวน core |
