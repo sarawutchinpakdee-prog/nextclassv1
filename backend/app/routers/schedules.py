@@ -4,6 +4,7 @@ Solving runs in a background worker; POST /generate returns 202 immediately and
 the client polls /status. Extension points for later phases (export, viewer)
 are intentionally not implemented here.
 """
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -65,6 +66,8 @@ class RunStatus(BaseModel):
     created_at: Any
     started_at: Any
     finished_at: Any
+    time_limit_seconds: float | None = None   # longest the solver may search (progress bar)
+    elapsed_seconds: float | None = None      # seconds since the run started (only while running)
 
 
 def _run_or_404(db: Session, run_id: int) -> models.ScheduleRun:
@@ -74,8 +77,16 @@ def _run_or_404(db: Session, run_id: int) -> models.ScheduleRun:
     return run
 
 
+def _elapsed(run: models.ScheduleRun) -> float | None:
+    if run.state != "running" or run.started_at is None:
+        return None
+    st = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - st).total_seconds())
+
+
 def _status(run: models.ScheduleRun) -> dict[str, Any]:
-    return {"schedule_id": run.id, "dataset_id": run.dataset_id, "state": run.state, "solver_status": run.solver_status,
+    return {"time_limit_seconds": (run.config or {}).get("time_limit_seconds"), "elapsed_seconds": _elapsed(run),
+            "schedule_id": run.id, "dataset_id": run.dataset_id, "state": run.state, "solver_status": run.solver_status,
             "schedule_status": run.schedule_status, "runtime_seconds": run.runtime_seconds, "message": run.message,
             "created_at": run.created_at, "started_at": run.started_at, "finished_at": run.finished_at}
 

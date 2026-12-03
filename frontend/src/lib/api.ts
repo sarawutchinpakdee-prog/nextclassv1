@@ -183,7 +183,7 @@ export const api = {
   recommendedTime: () => request<{ seconds: number; periods: number; groups: number; size: string; reason: string }>("/schedules/recommended-time"),
   generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string; time_limit_seconds?: number; time_reason?: string | null }>("/schedules/generate", json(body)),
   cancelRun: (id: number) => request<{ schedule_id: number; state: string }>(`/schedules/${id}/cancel`, { method: "POST" }),
-  runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null }>(`/schedules/${id}/status`),
+  runStatus: (id: number) => request<{ schedule_id: number; state: string; solver_status: string | null; schedule_status: string | null; message: string | null; time_limit_seconds?: number | null; elapsed_seconds?: number | null }>(`/schedules/${id}/status`),
   // ---- Manual edit (drag & drop / swap)
   editCheck: (placements: Placement[], base_version_id: number | null) =>
     request<EditCheck>("/manual-edit/check", json({ placements, base_version_id })),
