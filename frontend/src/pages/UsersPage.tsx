@@ -1,6 +1,7 @@
 import { AnimatePresence } from "framer-motion";
-import { Copy, KeyRound, Lock, LockOpen, Pencil, Power, RefreshCw, UserPlus, Users } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Lock, LockOpen, Pencil, Power, RefreshCw, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { ApiErrorState, ConfirmDialog, EmptyState, Modal, PageSkeleton } from "../components/states";
 import { Card, CardHeader, PageHeader, Toast } from "../components/ui";
 import { api } from "../lib/api";
@@ -15,12 +16,15 @@ const ROLE_TONE: Record<Role, string> = {
 };
 const inputCls = "mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm focus:border-sage-400 focus:outline-none";
 
-interface FormState { username: string; display_name: string; role: Role; teacher_id: string; class_id: string }
-const EMPTY: FormState = { username: "", display_name: "", role: "teacher", teacher_id: "", class_id: "" };
+interface FormState { username: string; display_name: string; role: Role; teacher_id: string; class_id: string; password: string }
+const EMPTY: FormState = { username: "", display_name: "", role: "teacher", teacher_id: "", class_id: "", password: "" };
+const USERNAME_RE = /^[a-z0-9][a-z0-9._@-]{2,63}$/;
 
 function LinkSelect({ data, role, teacherId, classId, onChange }: {
   data: UsersData; role: Role; teacherId: string; classId: string; onChange: (k: "teacher_id" | "class_id", v: string) => void;
 }) {
+  if (role === "teacher" && data.teachers.length === 0) return <NoLinkData what="ครู" />;
+  if (role === "student" && data.classes.length === 0) return <NoLinkData what="กลุ่มเรียน" />;
   if (role === "teacher") return (
     <label className="block text-sm"><span className="font-semibold text-ink-700">ผูกกับครู</span>
       <select className={inputCls} value={teacherId} onChange={(e) => onChange("teacher_id", e.target.value)} required>
@@ -38,6 +42,15 @@ function LinkSelect({ data, role, teacherId, classId, onChange }: {
   return <p className="text-xs text-ink-400">{role === "admin" ? "Admin จัดการได้ทุกอย่าง รวมถึงบัญชีผู้ใช้" : "Viewer ดูข้อมูลทั้งหมดได้อย่างเดียว"}</p>;
 }
 
+function NoLinkData({ what }: { what: string }) {
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" data-no-link-data>
+      ยังไม่มีข้อมูล{what}ในระบบ บัญชีบทบาทนี้ต้องผูกกับ{what}ที่มีอยู่ กรุณา <Link to="/import" className="font-semibold underline">นำเข้าข้อมูล CSV</Link> ก่อน
+      หรือเลือกบทบาท ผู้ดูแลระบบ / Viewer แทน
+    </div>
+  );
+}
+
 export default function UsersPage() {
   const perms = usePerms();
   const { me } = useMe();
@@ -50,6 +63,7 @@ export default function UsersPage() {
   const [confirm, setConfirm] = useState<{ kind: "reset" | "toggle"; acc: Account } | null>(null);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [q, setQ] = useState("");
+  const [showPw, setShowPw] = useState(false);
 
   if (!perms.loaded) return <PageSkeleton cards={2} />;
   if (!perms.isAdmin) return (
@@ -65,9 +79,12 @@ export default function UsersPage() {
     setBusy(true);
     try {
       const r = await api.createUser({ username: form.username.trim(), display_name: form.display_name.trim() || form.username.trim(), role: form.role,
-        teacher_id: form.role === "teacher" ? form.teacher_id : null, class_id: form.role === "student" ? form.class_id : null });
+        teacher_id: form.role === "teacher" ? form.teacher_id : null, class_id: form.role === "student" ? form.class_id : null,
+        password: form.password || null });
       if (r.temporary_password) setSecret({ username: r.user.username, password: r.temporary_password });
+      else setToast({ kind: "success", message: `สร้างบัญชี ${r.user.username} แล้ว (ต้องเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก)` });
       setForm({ ...EMPTY, role: form.role });
+      setShowPw(false);
       await users.reload();
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
@@ -102,7 +119,14 @@ export default function UsersPage() {
   }
 
   const list = (data?.users ?? []).filter((u) => !q || `${u.username} ${u.display_name} ${u.teacher_id ?? ""} ${u.class_id ?? ""}`.toLowerCase().includes(q.toLowerCase()));
-  const canCreate = form.username.trim().length >= 3 && (form.role !== "teacher" || form.teacher_id) && (form.role !== "student" || form.class_id);
+  const uname = form.username.trim().toLowerCase();
+  const missing: string[] = [];
+  if (form.role === "teacher" && !form.teacher_id) missing.push(data && data.teachers.length === 0 ? "ข้อมูลครู (ยังไม่ได้นำเข้า)" : "เลือกครูที่จะผูก");
+  if (form.role === "student" && !form.class_id) missing.push(data && data.classes.length === 0 ? "ข้อมูลกลุ่มเรียน (ยังไม่ได้นำเข้า)" : "เลือกกลุ่มเรียนที่จะผูก");
+  if (!uname) missing.push("ชื่อผู้ใช้");
+  else if (!USERNAME_RE.test(uname)) missing.push("ชื่อผู้ใช้ต้องยาว 3–64 ตัว ใช้ a-z 0-9 . _ - @ (ภาษาอังกฤษเท่านั้น)");
+  if (form.password && form.password.length < 8) missing.push("รหัสผ่านอย่างน้อย 8 ตัวอักษร (หรือเว้นว่างให้ระบบสร้าง)");
+  const canCreate = missing.length === 0;
 
   return (
     <>
@@ -125,9 +149,19 @@ export default function UsersPage() {
               <label className="block text-sm"><span className="font-semibold text-ink-700">ชื่อผู้ใช้ (สำหรับเข้าสู่ระบบ)</span>
                 <input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="เช่น t001 หรือ m1-1" autoCapitalize="none" spellCheck={false} /></label>
               <label className="block text-sm"><span className="font-semibold text-ink-700">ชื่อที่แสดง</span>
-                <input className={inputCls} value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
+                <input className={inputCls} value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="เว้นว่าง = ใช้ชื่อผู้ใช้" /></label>
+              <label className="block text-sm"><span className="font-semibold text-ink-700">รหัสผ่านชั่วคราว <span className="font-normal text-ink-400">(ไม่บังคับ)</span></span>
+                <div className="relative">
+                  <input className={cn(inputCls, "pr-10")} type={showPw ? "text" : "password"} value={form.password} autoComplete="new-password"
+                    onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="เว้นว่าง = ระบบสุ่มให้" name="new-user-password" />
+                  <button type="button" className="absolute right-2 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-ink-400 hover:text-ink-700"
+                    onClick={() => setShowPw(!showPw)} aria-label={showPw ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}>{showPw ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                </div></label>
               {form.role === "student" && <p className="text-xs text-ink-400">บัญชีนักเรียนหนึ่งบัญชีใช้ได้กับทั้งกลุ่มเรียน หรือสร้างหลายบัญชีผูกกลุ่มเดียวกันก็ได้</p>}
-              <button className="btn-primary w-full" disabled={busy || !canCreate}><UserPlus size={16} /> สร้างบัญชี</button>
+              {missing.length > 0 && (form.username || form.teacher_id || form.class_id || form.password || (form.role === "teacher" && data.teachers.length === 0) || (form.role === "student" && data.classes.length === 0)) && (
+                <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-700" data-create-missing>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+              )}
+              <button type="submit" className="btn-primary w-full" disabled={busy || !canCreate}><UserPlus size={16} /> {busy ? "กำลังสร้าง..." : "สร้างบัญชี"}</button>
             </form>
           </Card>
 
@@ -153,7 +187,7 @@ export default function UsersPage() {
                         <td className="pr-3 text-xs text-ink-500">{u.last_login_at ? fmtDate(u.last_login_at) : "—"}</td>
                         <td className="whitespace-nowrap text-right">
                           <button className="rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="แก้ไข" aria-label={`แก้ไข ${u.username}`}
-                            onClick={() => { setEdit(u); setEditForm({ username: u.username, display_name: u.display_name, role: u.role, teacher_id: u.teacher_id ?? "", class_id: u.class_id ?? "" }); }}><Pencil size={15} /></button>
+                            onClick={() => { setEdit(u); setEditForm({ username: u.username, display_name: u.display_name, role: u.role, teacher_id: u.teacher_id ?? "", class_id: u.class_id ?? "", password: "" }); }}><Pencil size={15} /></button>
                           <button className="rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="รีเซ็ตรหัสผ่าน" aria-label={`รีเซ็ตรหัสผ่าน ${u.username}`} onClick={() => setConfirm({ kind: "reset", acc: u })}><KeyRound size={15} /></button>
                           {u.locked && <button className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50" title="ปลดล็อก" aria-label={`ปลดล็อก ${u.username}`} onClick={() => unlock(u)}><LockOpen size={15} /></button>}
                           {u.id !== me?.account_id && <button className={cn("rounded-lg p-1.5 hover:bg-rose-50", u.active ? "text-rose-500" : "text-sage-600")} title={u.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
