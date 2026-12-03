@@ -22,6 +22,7 @@ import io
 import re
 from dataclasses import dataclass, field
 
+from .csv_specs import ROOM_TYPES
 from .validator import decode_bytes
 
 DEFAULT_ROOM_TYPE = "general"
@@ -39,6 +40,16 @@ ROLES: dict[str, set[str]] = {
     "register": {"group_id", "subject_id"},
 }
 EXACT = {"teach", "register"}   # these two are recognised only when they have (almost) nothing else
+# header spellings seen in the wild -> the names used above
+ALIASES = {"theory_hours": "theory", "practice_hours": "practice", "advisor_name": "advisor", "start": "start_time", "end": "end_time"}
+# columns a register file may carry besides group_id / subject_id (per-group hours and credit)
+REGISTER_EXTRAS = {"theory", "practice", "credit", "credits"}
+# Thai / English words in a room type -> one of csv_specs.ROOM_TYPES (checked in this order)
+ROOM_TYPE_WORDS = [("คอม", "computer_lab"), ("computer", "computer_lab"), ("วิทยาศาสตร์", "science_lab"), ("science", "science_lab"),
+                   ("ปฏิบัติการ", "science_lab"), ("lab", "science_lab"), ("ดนตรี", "music"), ("music", "music"), ("ศิลป", "art"),
+                   ("art", "art"), ("พลศึกษา", "gym"), ("ยิม", "gym"), ("gym", "gym"), ("สนาม", "gym"), ("ห้องสมุด", "library"),
+                   ("library", "library")]
+DEFAULT_STUDENTS = 40
 
 
 @dataclass
@@ -57,7 +68,29 @@ class Adapted:
 
 
 def _norm(h: str) -> str:
-    return re.sub(r"[\s\-]+", "_", h.strip().strip("﻿").lower())
+    h = re.sub(r"[\s\-]+", "_", h.strip().strip("﻿").lower())
+    return ALIASES.get(h, h)
+
+
+def _room_type(value: str) -> str:
+    """Room type as written in the source (Thai or English) -> a type Next Class knows; unknown = general."""
+    v = (value or "").strip().lower()
+    if v in ROOM_TYPES:
+        return v
+    for word, kind in ROOM_TYPE_WORDS:
+        if word in v:
+            return kind
+    return DEFAULT_ROOM_TYPE
+
+
+def _truthy(v: str) -> bool:
+    return (v or "").strip().lower() in ("1", "true", "yes", "y", "ใช่", "x")
+
+
+def _period_no(v: str) -> str:
+    """'P01' / 'คาบ 3' / '3' -> '1' / '3' / '3' (the validator wants a number)."""
+    m = re.search(r"\d+", v or "")
+    return str(int(m.group())) if m else (v or "")
 
 
 def _read(data: bytes) -> tuple[list[str], list[dict[str, str]]]:
@@ -72,7 +105,8 @@ def _read(data: bytes) -> tuple[list[str], list[dict[str, str]]]:
 def role_of(headers: list[str]) -> str | None:
     hs = {_norm(h) for h in headers if h and h.strip()}
     for role in ("teach", "register"):
-        if ROLES[role] <= hs and len(hs - ROLES[role]) <= 1 and not (hs & {"teacher_name", "group_name", "subject_name"}):
+        extra = hs - ROLES[role] - (REGISTER_EXTRAS if role == "register" else set())
+        if ROLES[role] <= hs and len(extra) <= 1 and not (hs & {"teacher_name", "group_name", "subject_name"}):
             return role
     for role, cols in ROLES.items():
         if role not in EXACT and cols <= hs:
@@ -123,11 +157,47 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
     subj_rows = parsed.get("subject", ("", []))[1]
     subjects = {r["subject_id"]: r for r in subj_rows if r.get("subject_id")}
 
+    teachers_of: dict[str, list[str]] = {}
+    for r in parsed["teach"][1]:
+        if r.get("subject_id") and r.get("teacher_id"):
+            teachers_of.setdefault(r["subject_id"], [])
+            if r["teacher_id"] not in teachers_of[r["subject_id"]]:
+                teachers_of[r["subject_id"]].append(r["teacher_id"])
+
+    def hours(reg: dict[str, str], subj_id: str) -> tuple[int, int] | None:
+        """(theory, practice) hours: the register row's own hours when it has them, else the subject's."""
+        src = subjects.get(subj_id, {})
+        try:
+            th = int(float(reg.get("theory") or src.get("theory") or 0))
+            pr = int(float(reg.get("practice") or src.get("practice") or 0))
+        except ValueError:
+            return None
+        return th, pr
+
+    load: dict[str, int] = {}     # periods per week given to each lesson's first-listed teacher
+    for r in parsed["register"][1]:
+        ts = teachers_of.get(r.get("subject_id", ""), [])
+        h = hours(r, r.get("subject_id", ""))
+        if r.get("group_id") and ts and h:
+            load[ts[0]] = load.get(ts[0], 0) + h[0] + h[1]
+
     if "teacher" in parsed:
         rows = _dedupe(parsed["teacher"][1], "teacher_id", "teacher", notes)
-        out.append(("teachers.csv", _csv(["teacher_id", "name", "department", "max_periods_per_week"],
-                                         [[r["teacher_id"], r.get("teacher_name", ""), DEFAULT_DEPARTMENT, DEFAULT_MAX_PERIODS] for r in rows])))
-        notes.append(Note("info", "adapter_default", f"ครู: ไม่มีกลุ่มสาระและคาบสูงสุด/สัปดาห์ในไฟล์ต้นทาง — ใช้ '{DEFAULT_DEPARTMENT}' และ {DEFAULT_MAX_PERIODS} คาบ",
+        table = []
+        for r in rows:
+            need = load.get(r["teacher_id"], 0)
+            limit = max(DEFAULT_MAX_PERIODS, need)
+            if need > DEFAULT_MAX_PERIODS:
+                notes.append(Note("warning", "adapter_teacher_load",
+                                  f"ครู {r.get('teacher_name') or r['teacher_id']} ({r['teacher_id']}) ได้รับ {need} คาบ/สัปดาห์ เกินค่าตั้งต้น {DEFAULT_MAX_PERIODS} — "
+                                  f"ตั้งภาระสูงสุดเป็น {need} คาบตามข้อมูลในไฟล์",
+                                  "ตรวจว่าภาระนี้สมเหตุสมผล หรือแบ่งวิชาให้ครูท่านอื่นใน teach.csv"))
+            table.append([r["teacher_id"], r.get("teacher_name", ""), r.get("department") or DEFAULT_DEPARTMENT, limit])
+        out.append(("teachers.csv", _csv(["teacher_id", "name", "department", "max_periods_per_week"], table)))
+        has_dept = any(r.get("department") for r in rows)
+        dept_text = "ใช้กลุ่มสาระจากคอลัมน์ department" if has_dept else f"ไม่มีกลุ่มสาระในไฟล์ต้นทาง — ใช้ {DEFAULT_DEPARTMENT}"
+        notes.append(Note("info", "adapter_default",
+                          f"ครู: {dept_text} · ไม่มีคาบสูงสุด/สัปดาห์ — ใช้ {DEFAULT_MAX_PERIODS} คาบ (หรือเท่าภาระจริงถ้ามากกว่า)",
                           "ถ้ามีข้อจำกัดภาระสอนจริง แก้ในหน้าจัดการข้อมูลหรือเพิ่มเงื่อนไข"))
 
     if subj_rows:
@@ -146,10 +216,12 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
         rows = _dedupe(parsed["room"][1], "room_id", "room", notes)
         typed = any(r.get("room_type") for r in rows)
         out.append(("rooms.csv", _csv(["room_id", "name", "room_type", "capacity", "building"],
-                                      [[r["room_id"], r.get("room_name") or r["room_id"], r.get("room_type") or DEFAULT_ROOM_TYPE,
+                                      [[r["room_id"], r.get("room_name") or r["room_id"], _room_type(r.get("room_type", "")),
                                         r.get("capacity") or DEFAULT_ROOM_CAPACITY, ""] for r in rows])))
         if typed:
-            notes.append(Note("info", "adapter_default", "ห้อง: ใช้ประเภทห้องจากคอลัมน์ room_type (ห้องที่ไม่ระบุ = general)"))
+            mapped = sorted({f"{r['room_type']} → {_room_type(r['room_type'])}" for r in rows if r.get("room_type")})
+            notes.append(Note("info", "adapter_default", "ห้อง: แปลงประเภทห้องจากคอลัมน์ room_type — " + ", ".join(mapped) + " (ที่ไม่รู้จัก = general)",
+                              "ถ้าแปลงไม่ตรง แก้ประเภทห้องในหน้าจัดการข้อมูล"))
         else:
             notes.append(Note("info", "adapter_default", f"ห้อง: ไม่มีประเภทและความจุในไฟล์ต้นทาง — ใช้ general และ {DEFAULT_ROOM_CAPACITY} ที่นั่ง",
                               "วิชาที่มีคาบปฏิบัติจะได้ห้องปฏิบัติเมื่อกำหนดประเภทห้อง (เช่น computer_lab) — เพิ่มคอลัมน์ room_type ใน room.csv "
@@ -161,25 +233,33 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
         for r in rows:
             name = r.get("group_name", "")
             level = (re.match(r"[^/\s-]+", name) or [name])[0] if name else ""
-            table.append([r["group_id"], name or r["group_id"], level or "-", r.get("student_count", ""), ""])
+            table.append([r["group_id"], name or r["group_id"], level or "-", r.get("student_count") or DEFAULT_STUDENTS, ""])
         out.append(("classes.csv", _csv(["class_id", "name", "grade_level", "student_count", "homeroom_teacher_id"], table)))
+        if any(not r.get("student_count") for r in rows):
+            notes.append(Note("info", "adapter_default", f"กลุ่มเรียน: ไม่มีจำนวนนักเรียนในไฟล์ต้นทาง — ใช้ {DEFAULT_STUDENTS} คน",
+                              "แก้จำนวนนักเรียนจริงในหน้าจัดการข้อมูล (มีผลกับการเลือกห้องตามความจุ)"))
         if any(r.get("advisor") for r in rows):
             notes.append(Note("info", "adapter_advisor", "กลุ่มเรียน: ครูที่ปรึกษาเป็นชื่อ ไม่ใช่รหัสครู — ไม่ได้นำเข้าเป็น homeroom_teacher_id"))
 
     if "timeslot" in parsed:
         rows = parsed["timeslot"][1]
-        out.append(("timeslots.csv", _csv(["slot_id", "day", "period", "start_time", "end_time", "slot_type"],
-                                          [[r["timeslot_id"], r.get("day", ""), r.get("period", ""), r.get("start", "") or r.get("start_time", ""),
-                                            r.get("end", "") or r.get("end_time", ""), "class"] for r in rows])))
-        notes.append(Note("info", "adapter_default", "คาบเวลา: ไม่มีประเภทคาบในไฟล์ต้นทาง — ทุกคาบเป็นคาบเรียน (class) ถ้ามีพักกลางวันให้เพิ่มเงื่อนไข เช่น \"ห้ามเรียน 12:00-13:00\""))
+        table, rest_n = [], 0
+        for r in rows:
+            if _truthy(r.get("is_lunch", "")):
+                kind = "lunch"
+            elif r.get("teaching_allowed", "").strip() and not _truthy(r["teaching_allowed"]):
+                kind = "break"
+            else:
+                kind = "class"
+            rest_n += kind != "class"
+            table.append([r["timeslot_id"], r.get("day", ""), _period_no(r.get("period", "")), r.get("start_time", ""), r.get("end_time", ""), kind])
+        out.append(("timeslots.csv", _csv(["slot_id", "day", "period", "start_time", "end_time", "slot_type"], table)))
+        if rest_n:
+            notes.append(Note("info", "adapter_default", f"คาบเวลา: ช่องที่ is_lunch = 1 หรือ teaching_allowed = 0 ({rest_n} ช่อง) เป็นช่วงพัก ไม่จัดวิชาลง · เลขคาบ P01, P02… แปลงเป็นตัวเลข"))
+        else:
+            notes.append(Note("info", "adapter_default", "คาบเวลา: ไม่มีประเภทคาบในไฟล์ต้นทาง — ทุกคาบเป็นคาบเรียน (class) ถ้ามีพักกลางวันให้เพิ่มเงื่อนไข เช่น ห้ามเรียน 12:00-13:00"))
 
     # teach + register -> teaching assignments
-    teachers_of: dict[str, list[str]] = {}
-    for r in parsed["teach"][1]:
-        if r.get("subject_id") and r.get("teacher_id"):
-            teachers_of.setdefault(r["subject_id"], [])
-            if r["teacher_id"] not in teachers_of[r["subject_id"]]:
-                teachers_of[r["subject_id"]].append(r["teacher_id"])
     table, n = [], 0
     for r in parsed["register"][1]:
         g, s = r.get("group_id", ""), r.get("subject_id", "")
@@ -196,12 +276,9 @@ def adapt(files: list[tuple[str, bytes]]) -> Adapted | None:
                               "โดยไม่ให้ชนกันและเกลี่ยภาระสอน",
                               "ถ้าต้องการล็อกครูคนใดคนหนึ่ง สั่ง AI: \"บังคับให้ " + g + " เรียน " + s + " กับ " + ts[1] + "\""))
         p, prac = "", ""
-        if s in subjects:
-            try:
-                th, pr = int(float(subjects[s].get("theory") or 0)), int(float(subjects[s].get("practice") or 0))
-                p, prac = th + pr, (pr or "")
-            except ValueError:
-                p, prac = "", ""
+        h = hours(r, s)
+        if h and (s in subjects or r.get("theory") or r.get("practice")):
+            p, prac = h[0] + h[1], (h[1] or "")
         n += 1
         table.append([f"A{n:03d}", ts[0], s, g, p, "|".join(ts[1:]), prac])
     out.append(("teaching_assignments.csv", _csv(["assignment_id", "teacher_id", "subject_id", "class_id", "periods_per_week",

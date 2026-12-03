@@ -456,8 +456,13 @@ def cross_validate(data: dict[str, list[dict[str, Any]]], report: Report) -> Non
                        f"{t['name']} ({tid}) ได้รับ {n} คาบ/สัปดาห์ เกินภาระสูงสุด {t['max_periods_per_week']} คาบ",
                        value=str(n), suggestion="ลดคาบ ย้ายบางวิชาให้ครูท่านอื่น หรือเพิ่ม max_periods_per_week")
         if class_slots and n > len(class_slots):
-            report.add("error", "teacher_exceeds_slots", "teaching_assignments",
-                       f"{tid} มี {n} คาบ แต่ทั้งสัปดาห์มีคาบเรียนเพียง {len(class_slots)} คาบ")
+            # a warning, not an error: the data can still be imported and fixed in the app; generating a timetable
+            # is what cannot work until it is fixed (the pre-check then names the teacher)
+            t = teachers.get(tid)
+            who = f"{t['name']} ({tid})" if t else tid
+            report.add("warning", "teacher_exceeds_slots", "teaching_assignments",
+                       f"{who} มี {n} คาบ/สัปดาห์ แต่ทั้งสัปดาห์มีคาบเรียนเพียง {len(class_slots)} คาบ — นำเข้าได้ แต่จะจัดตารางไม่ได้จนกว่าจะแก้",
+                       value=str(n), suggestion="ย้ายบางวิชาให้ครูท่านอื่น (teach.csv / หน้าจัดการข้อมูล) หรือเพิ่มคาบเวลา")
     if assignments:
         for tid, t in teachers.items():
             if tid not in load:

@@ -81,7 +81,7 @@ _add(DatasetSpec(
         Column("teacher_id", description="รหัสครู (ไม่ซ้ำ)", example="T001"),
         Column("name", description="ชื่อ-นามสกุล", example="ครูสมชาย ใจดี"),
         Column("department", description="กลุ่มสาระ", example="คณิตศาสตร์"),
-        Column("max_periods_per_week", "int", min=1, max=40, description="คาบสอนสูงสุด/สัปดาห์", example="20"),
+        Column("max_periods_per_week", "int", min=1, max=80, description="คาบสอนสูงสุด/สัปดาห์", example="20"),
         Column("email", "email", required=False, description="อีเมล", example="somchai@school.ac.th"),
     ),
 ))
