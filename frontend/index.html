@@ -9,6 +9,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>Next Class — Smart Academic Timetable System</title>
+    <script>
+      // Apply the saved (or system) colour mode before first paint, so dark mode never flashes white.
+      try {
+        var t = localStorage.getItem("nextclass.theme");
+        if (t === "dark" || (!t && window.matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
+        if (localStorage.getItem("nextclass.lang") === "en") document.documentElement.lang = "en";
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

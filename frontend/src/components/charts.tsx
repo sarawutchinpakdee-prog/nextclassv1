@@ -46,7 +46,7 @@ export function Donut({ segments, size = 150, stroke = 18, center }: {
     <div className="flex flex-col items-center gap-4">
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90" role="img" aria-label={segments.map((s) => `${s.label} ${s.value}`).join(", ")}>
-          <circle cx={size / 2} cy={size / 2} r={r} stroke="#e6ede6" strokeWidth={stroke} fill="none" />
+          <circle cx={size / 2} cy={size / 2} r={r} className="stroke-sage-100" strokeWidth={stroke} fill="none" />
           {total > 0 && segments.map((s, i) => {
             const len = (s.value / total) * c;
             const off = acc;
@@ -109,7 +109,7 @@ export function Heatmap({ rows, cols, value, max, rowLabel, colLabel, title }: {
                 const a = v == null ? 0 : max ? v / max : 0;
                 return (
                   <td key={c} title={title?.(r, c, v)} className="h-9 rounded-lg text-center font-semibold tabular-nums"
-                    style={{ background: v == null ? "#f1f1ee" : `rgba(74,109,78,${0.08 + a * 0.82})`, color: a > 0.55 ? "#fff" : "#3d4741" }}>
+                    style={{ background: v == null ? "rgb(var(--c-ink-50))" : `rgba(74,109,78,${0.08 + a * 0.82})`, color: a > 0.55 ? "#fff" : "rgb(var(--c-ink-700))" }}>
                     {v == null ? "–" : v}
                   </td>
                 );

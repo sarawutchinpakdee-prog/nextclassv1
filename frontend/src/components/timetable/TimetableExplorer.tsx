@@ -333,7 +333,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
             <label className="flex items-center gap-2 rounded-xl border border-sage-100 bg-white/70 px-3 py-1.5 text-sm">
               <PIcon size={15} className="text-sage-600" />
               <select value={entity} onChange={(e) => setEntity(e.target.value)} className="max-w-[220px] bg-transparent font-semibold text-ink-700 outline-none" aria-label={`เลือก${P.label}`}>
-                <option value="">{P.label}ทั้งหมด ({entities.length})</option>
+                <option value="">{`${P.label}ทั้งหมด (${entities.length})`}</option>
                 {entities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             </label>

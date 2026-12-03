@@ -108,7 +108,7 @@ export default function UsersPage() {
         if (r.temporary_password) setSecret({ username: r.user.username, password: r.temporary_password });
       } else {
         await api.updateUser(confirm.acc.id, { active: !confirm.acc.active });
-        setToast({ kind: "success", message: `${confirm.acc.active ? "ปิด" : "เปิด"}ใช้งานบัญชี ${confirm.acc.username} แล้ว` });
+        setToast({ kind: "success", message: confirm.acc.active ? `ปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` : `เปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` });
       }
       setConfirm(null);
       await users.reload();

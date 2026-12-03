@@ -5,6 +5,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { cn } from "../lib/meta";
 import UserMenu from "./UserMenu";
+import PrefToggles from "./PrefToggles";
 import { useAsync } from "../lib/useAsync";
 import { usePerms } from "../lib/me";
 import type { Me } from "../lib/types";
@@ -38,11 +39,11 @@ function ApiStatus() {
   );
 }
 
-export function Logo() {
+export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex shrink-0 items-center gap-3">
       <img src="/logo.svg" alt="" className="h-10 w-10 rounded-2xl shadow-glass" />
-      <div className="leading-tight">
+      <div className={cn("leading-tight", compact && "hidden sm:block")}>
         <div className="text-[17px] font-extrabold tracking-tight text-ink-900">Next Class</div>
         <div className="text-[11px] font-medium text-ink-400">Smart Academic Timetable</div>
       </div>
@@ -80,7 +81,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   <>
                     {isActive && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-sage-100/80" transition={{ type: "spring", bounce: 0.2, duration: 0.5 }} />}
                     <Icon size={18} className="relative shrink-0" />
-                    {!isCollapsed && <><span className="relative flex-1">{label}</span><span className="relative text-[10px] font-medium text-ink-300">{en}</span></>}
+                    {!isCollapsed && <><span className="relative flex-1">{label}</span><span className="nav-en-hint relative text-[10px] font-medium text-ink-300">{en}</span></>}
                   </>
                 )}
               </NavLink>
@@ -96,11 +97,11 @@ export default function Layout({ children }: { children: ReactNode }) {
       {/* Top bar */}
       <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
-          <div className="md:hidden"><Logo /></div>
+          <div className="md:hidden"><Logo compact /></div>
           <div className="hidden min-w-0 truncate text-sm text-ink-500 md:block">
             Next Class · <span className="font-semibold text-ink-700">Smart Academic Timetable</span>
           </div>
-          <div className="flex items-center gap-2"><UserMenu /><span className="hidden sm:block"><ApiStatus /></span></div>
+          <div className="flex items-center gap-2"><PrefToggles /><UserMenu /><span className="hidden sm:block"><ApiStatus /></span></div>
         </div>
         {!online && <div className="mt-2"><OfflineBanner /></div>}
       </header>
@@ -165,11 +166,12 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 px-4 pt-4 sm:px-6 md:px-8 print:hidden">
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
-          <Logo />
+          <Logo compact />
           <nav className="flex items-center gap-1 text-sm font-semibold" aria-label="เมนูหลัก">
             <NavLink to="/" end className={({ isActive }) => cn("hidden rounded-2xl px-3 py-1.5 sm:block", isActive || loc.pathname !== "/account" ? "bg-sage-100 text-sage-800" : "text-ink-500 hover:bg-white/70")}>
               {me.role === "teacher" ? "ตารางสอนของฉัน" : "ตารางเรียนของฉัน"}
             </NavLink>
+            <PrefToggles />
             <UserMenu />
           </nav>
         </div>

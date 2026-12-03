@@ -1,15 +1,17 @@
 /** @type {import('tailwindcss').Config} */
+const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900];
+/** Palette backed by CSS variables (see index.css) so light/dark mode is a single class on <html>. */
+const scale = (name) => Object.fromEntries(SHADES.map((s) => [s, `rgb(var(--c-${name}-${s}) / <alpha-value>)`]));
+
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        sage: {
-          50: "#f4f7f4", 100: "#e6ede6", 200: "#cddbcd", 300: "#a9c2aa", 400: "#80a382",
-          500: "#5f8763", 600: "#4a6d4e", 700: "#3c5740", 800: "#324735", 900: "#2a3b2d",
-        },
-        ink: { 900: "#1d2420", 700: "#3d4741", 500: "#6b756f", 400: "#8d968f", 300: "#b6bdb8" },
-        paper: "#fafaf7",
+        white: "rgb(var(--c-white) / <alpha-value>)",
+        paper: "rgb(var(--c-paper) / <alpha-value>)",
+        ...Object.fromEntries(["sage", "ink", "rose", "amber", "sky", "violet"].map((p) => [p, scale(p)])),
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', '"IBM Plex Sans Thai"', "system-ui", "sans-serif"],

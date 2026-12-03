@@ -1,3 +1,4 @@
+import { locale } from "./i18n";
 // Timetable logic shared by the admin timetable and the public QR viewer.
 // The filter rules mirror backend/app/timetable.py (AND across filter types, OR within one type,
 // case-insensitive substring search over the same fields) so an export matches what is on screen.
@@ -113,5 +114,5 @@ export function secondary(e: Entry, p: Perspective): string {
 export function fmtDate(s: string | null | undefined): string {
   if (!s) return "-";
   const d = new Date(s.endsWith("Z") || /[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
-  return d.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }

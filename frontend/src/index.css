@@ -2,6 +2,138 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Colour tokens (RGB channels). Light values = the original palette; .dark swaps them so every
+   bg-/text-/border- class adapts without per-class dark: variants. */
+:root {
+  --c-sage-50: 244 247 244;
+  --c-sage-100: 230 237 230;
+  --c-sage-200: 205 219 205;
+  --c-sage-300: 169 194 170;
+  --c-sage-400: 128 163 130;
+  --c-sage-500: 95 135 99;
+  --c-sage-600: 74 109 78;
+  --c-sage-700: 60 87 64;
+  --c-sage-800: 50 71 53;
+  --c-sage-900: 42 59 45;
+  --c-ink-50: 243 244 243;
+  --c-ink-100: 230 233 231;
+  --c-ink-200: 208 213 210;
+  --c-ink-300: 182 189 184;
+  --c-ink-400: 141 150 143;
+  --c-ink-500: 107 117 111;
+  --c-ink-600: 83 93 87;
+  --c-ink-700: 61 71 65;
+  --c-ink-800: 44 52 47;
+  --c-ink-900: 29 36 32;
+  --c-rose-50: 255 241 242;
+  --c-rose-100: 255 228 230;
+  --c-rose-200: 254 205 211;
+  --c-rose-300: 253 164 175;
+  --c-rose-400: 251 113 133;
+  --c-rose-500: 244 63 94;
+  --c-rose-600: 225 29 72;
+  --c-rose-700: 190 18 60;
+  --c-rose-800: 159 18 57;
+  --c-rose-900: 136 19 55;
+  --c-amber-50: 255 251 235;
+  --c-amber-100: 254 243 199;
+  --c-amber-200: 253 230 138;
+  --c-amber-300: 252 211 77;
+  --c-amber-400: 251 191 36;
+  --c-amber-500: 245 158 11;
+  --c-amber-600: 217 119 6;
+  --c-amber-700: 180 83 9;
+  --c-amber-800: 146 64 14;
+  --c-amber-900: 120 53 15;
+  --c-sky-50: 240 249 255;
+  --c-sky-100: 224 242 254;
+  --c-sky-200: 186 230 253;
+  --c-sky-300: 125 211 252;
+  --c-sky-400: 56 189 248;
+  --c-sky-500: 14 165 233;
+  --c-sky-600: 2 132 199;
+  --c-sky-700: 3 105 161;
+  --c-sky-800: 7 89 133;
+  --c-sky-900: 12 74 110;
+  --c-violet-50: 245 243 255;
+  --c-violet-100: 237 233 254;
+  --c-violet-200: 221 214 254;
+  --c-violet-300: 196 181 253;
+  --c-violet-400: 167 139 250;
+  --c-violet-500: 139 92 246;
+  --c-violet-600: 124 58 237;
+  --c-violet-700: 109 40 217;
+  --c-violet-800: 91 33 182;
+  --c-violet-900: 76 29 149;
+  --c-white: 255 255 255;
+  --c-paper: 250 250 247;
+}
+:root.dark {
+  color-scheme: dark;
+  --c-rose-50: 65 29 39;
+  --c-rose-100: 92 25 45;
+  --c-rose-200: 119 23 49;
+  --c-rose-300: 190 18 60;
+  --c-rose-400: 244 63 94;
+  --c-rose-500: 251 113 133;
+  --c-rose-600: 251 113 133;
+  --c-rose-700: 253 164 175;
+  --c-rose-800: 254 205 211;
+  --c-rose-900: 255 228 230;
+  --c-amber-50: 60 41 25;
+  --c-amber-100: 83 46 21;
+  --c-amber-200: 110 55 19;
+  --c-amber-300: 180 83 9;
+  --c-amber-400: 245 158 11;
+  --c-amber-500: 251 191 36;
+  --c-amber-600: 251 191 36;
+  --c-amber-700: 252 211 77;
+  --c-amber-800: 253 230 138;
+  --c-amber-900: 254 243 199;
+  --c-sky-50: 22 49 58;
+  --c-sky-100: 18 58 78;
+  --c-sky-200: 13 73 102;
+  --c-sky-300: 3 105 161;
+  --c-sky-400: 14 165 233;
+  --c-sky-500: 56 189 248;
+  --c-sky-600: 56 189 248;
+  --c-sky-700: 125 211 252;
+  --c-sky-800: 186 230 253;
+  --c-sky-900: 224 242 254;
+  --c-violet-50: 44 33 72;
+  --c-violet-100: 56 31 101;
+  --c-violet-200: 72 34 136;
+  --c-violet-300: 109 40 217;
+  --c-violet-400: 139 92 246;
+  --c-violet-500: 167 139 250;
+  --c-violet-600: 167 139 250;
+  --c-violet-700: 196 181 253;
+  --c-violet-800: 221 214 254;
+  --c-violet-900: 237 233 254;
+  --c-sage-50: 24 32 27;
+  --c-sage-100: 34 48 37;
+  --c-sage-200: 46 64 50;
+  --c-sage-300: 62 86 67;
+  --c-sage-400: 95 135 99;
+  --c-sage-500: 128 163 130;
+  --c-sage-600: 134 173 137;
+  --c-sage-700: 163 196 165;
+  --c-sage-800: 195 217 196;
+  --c-sage-900: 223 234 223;
+  --c-ink-50: 35 43 38;
+  --c-ink-100: 43 52 46;
+  --c-ink-200: 58 68 62;
+  --c-ink-300: 92 102 95;
+  --c-ink-400: 127 138 131;
+  --c-ink-500: 160 170 163;
+  --c-ink-600: 183 192 186;
+  --c-ink-700: 203 210 205;
+  --c-ink-800: 221 226 222;
+  --c-ink-900: 238 241 238;
+  --c-white: 27 35 30;
+  --c-paper: 17 23 19;
+}
+
 @layer base {
   html { -webkit-font-smoothing: antialiased; }
   body {
@@ -10,6 +142,11 @@
       radial-gradient(60rem 40rem at 110% -10%, rgba(169, 194, 170, 0.35), transparent 60%),
       radial-gradient(50rem 30rem at -10% 110%, rgba(205, 219, 205, 0.45), transparent 60%);
     background-attachment: fixed;
+  }
+  .dark body {
+    background-image:
+      radial-gradient(60rem 40rem at 110% -10%, rgba(74, 109, 78, 0.22), transparent 60%),
+      radial-gradient(50rem 30rem at -10% 110%, rgba(60, 87, 64, 0.25), transparent 60%);
   }
   ::selection { @apply bg-sage-200; }
 }
@@ -31,7 +168,17 @@
 }
 
 .scrollbar-thin::-webkit-scrollbar { height: 8px; width: 8px; }
-.scrollbar-thin::-webkit-scrollbar-thumb { background: #cddbcd; border-radius: 99px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: rgb(var(--c-sage-200)); border-radius: 99px; }
+
+/* English UI: the small English hint beside each menu item is redundant */
+html[lang="en"] .nav-en-hint { display: none; }
+
+/* Dark mode touch-ups: glass borders, modal scrims, native form controls */
+.dark .glass { border-color: rgb(var(--c-sage-200) / 0.6); }
+.dark .glass-strong { border-color: rgb(var(--c-sage-200) / 0.8); }
+.dark [class*="bg-ink-900/"] { background-color: rgb(0 0 0 / 0.55); }
+.dark input, .dark select, .dark textarea { color-scheme: dark; }
+.dark img[src="/logo.svg"] { background: #fff; }
 
 /* Phase 4: print-friendly timetable */
 @media print {
