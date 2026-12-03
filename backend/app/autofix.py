@@ -314,6 +314,124 @@ def _manual(issue: dict[str, Any]) -> str:
     return MANUAL_REASON.get(code, "ต้องตรวจและแก้ไขเอง")
 
 
+# ------------------------------------------------------------------------------------------- how-to-fix guidance
+GUIDE: dict[str, list[str]] = {
+    "duplicate_key": ["ถ้าเป็นคนละรายการจริง ให้เปลี่ยนรหัสของแถวใดแถวหนึ่งเป็นค่าที่ไม่ซ้ำ (ปุ่มแนะนำด้านล่างให้รหัสที่ยังไม่ถูกใช้)",
+                      "ถ้าเป็นรายการเดียวกันที่ใส่ซ้ำ ให้ติ๊ก “ลบแถวนี้” ที่แถวที่ไม่ต้องการ"],
+    "duplicate_combination": ["แถวสองแถวใช้ค่าชุดเดียวกัน — ลบแถวที่ซ้ำ หรือแก้ค่าให้ต่างกัน"],
+    "fk_missing": ["รหัสนี้ไม่มีในไฟล์ที่อ้างถึง — แก้เป็นรหัสที่ถูกต้องที่มีอยู่แล้ว (ดูคำแนะนำรหัสใกล้เคียง)",
+                   "หรือไปเพิ่มรหัสนั้นในไฟล์ที่ถูกอ้างถึง (เช่น เพิ่มครู/ห้อง/วิชา) แล้วตรวจอีกครั้ง"],
+    "class_overload": ["กลุ่มเรียนนี้มีคาบต่อสัปดาห์มากกว่าจำนวนคาบเรียนที่มี — ลดคาบ/สัปดาห์ของบางวิชาในไฟล์การมอบหมายการสอน",
+                       "หรือเพิ่มคาบเวลาในไฟล์ timeslots (เช่น เพิ่มคาบ หรือเปลี่ยนช่วงพักให้เป็นคาบเรียน)"],
+    "room_type_missing": ["วิชานี้ต้องใช้ห้องประเภทที่ยังไม่มี — เพิ่มห้องประเภทนั้นในไฟล์ rooms", "หรือเปลี่ยนประเภทห้องของวิชาในไฟล์ subjects เป็นประเภทที่มีห้อง"],
+    "room_capacity": ["ห้องประเภทที่ต้องใช้มีไม่พอสำหรับจำนวนคาบ — เพิ่มห้อง หรือเพิ่มคาบเวลา"],
+    "teacher_no_room": ["เวลาว่างของครูไม่พอสำหรับภาระสอน — ลดเวลาที่ครูไม่ว่าง (ไฟล์เงื่อนไข) หรือลดคาบสอน"],
+    "practice_exceeds_periods": ["คาบปฏิบัติต้องไม่มากกว่าคาบ/สัปดาห์ — แก้ practice_periods หรือ periods_per_week ให้สอดคล้อง"],
+    "slot_overlap": ["คาบเวลาสองคาบซ้อนกัน — แก้เวลาเริ่ม/สิ้นสุดของคาบใดคาบหนึ่งไม่ให้ทับกัน (ดูปุ่มแนะนำเวลาที่ไม่ซ้อน)"],
+    "slot_time_order": ["เวลาสิ้นสุดต้องหลังเวลาเริ่ม — แก้ end_time (ดูปุ่มแนะนำตามความยาวคาบปกติ)"],
+    "slot_duplicate_period": ["คาบเดียวกันมีสองแถวที่ข้อมูลต่างกัน — ลบแถวที่ไม่ใช้ หรือแก้เลขคาบ"],
+}
+
+
+def _slot_count(report: Report) -> int:
+    return sum(1 for r in _clean(report, "timeslots") if (r.get("slot_type") or "class") == "class")
+
+
+def teacher_help(issue: dict[str, Any], rows: list[dict[str, Any]], report: Report) -> tuple[list[str], list[dict[str, Any]]]:
+    """Concrete advice for a teacher with too many periods: how far over, who has room, and which lesson to move where.
+    Returns (lines of guidance, one-click suggestions that reassign a lesson row to another teacher)."""
+    teachers = {str(r["teacher_id"]): r for r in _clean(report, "teachers") if r.get("teacher_id")}
+    words = set(re.findall(r"[\w\-./]+", issue["message"]))
+    ids = sorted(set(teachers) & words)
+    if not ids:
+        return [], []
+    tid = ids[0]
+    assigns = [r for r in _clean(report, "teaching_assignments") if r.get("teacher_id")]
+    slots = _slot_count(report)
+    load: dict[str, int] = {}
+    for a in assigns:
+        load[str(a["teacher_id"])] = load.get(str(a["teacher_id"]), 0) + int(a.get("periods_per_week") or 0)
+
+    def cap(t: str) -> int:
+        mx = int(teachers[t].get("max_periods_per_week") or slots or 40)
+        return min(mx, slots) if slots else mx
+
+    me = teachers[tid]
+    name = me.get("name") or tid
+    over = load.get(tid, 0) - cap(tid)
+    lines = [f"{name} ({tid}) มี {load.get(tid, 0)} คาบ/สัปดาห์ แต่รับได้ไม่เกิน {cap(tid)} คาบ "
+             f"(คาบเรียนทั้งสัปดาห์ {slots} คาบ · ภาระสูงสุดที่ตั้งไว้ {me.get('max_periods_per_week')})"]
+    if over <= 0:
+        lines.append("ภาระไม่เกินแล้วตามค่าปัจจุบัน — กด “บันทึกการแก้และตรวจใหม่” เพื่อตรวจอีกครั้ง")
+        return lines, []
+    lines.append(f"ต้องย้ายอย่างน้อย {over} คาบให้ครูท่านอื่น หรือเพิ่มคาบเวลา")
+    free = {t: cap(t) - load.get(t, 0) for t in teachers if t != tid and cap(t) - load.get(t, 0) > 0}
+    dept = me.get("department")
+    order = sorted(free, key=lambda t: (teachers[t].get("department") != dept, -free[t]))
+    if not order:
+        lines.append("ตอนนี้ไม่มีครูท่านอื่นที่ยังว่างรับเพิ่ม — ต้องเพิ่มครูหรือเพิ่มคาบเวลา")
+        return lines, []
+    lines.append("ครูที่ยังรับเพิ่มได้: " + ", ".join(
+        f"{t} {teachers[t].get('name') or ''} (ว่าง {free[t]} คาบ{' · แผนกเดียวกัน' if teachers[t].get('department') == dept else ''})".replace("  ", " ")
+        for t in order[:5]))
+    # plan: move the biggest lessons first until the teacher is back under ~90% of what they can take
+    goal = max(0, int(cap(tid) * 0.9))
+    mine = sorted((r for r in rows if r["dataset"] == "teaching_assignments" and r["values"].get("teacher_id") == tid),
+                  key=lambda r: -int(r["values"].get("periods_per_week") or 0))
+    cur, room = load[tid], dict(free)
+    suggestions: list[dict[str, Any]] = []
+    moved: list[str] = []
+    for r in mine:
+        if cur <= goal:
+            break
+        n = int(r["values"].get("periods_per_week") or 0)
+        target = next((t for t in order if room[t] >= n), None)
+        if n <= 0 or target is None:
+            continue
+        cur -= n
+        room[target] -= n
+        label = f"ย้าย {r['values'].get('subject_id')} ของ {r['values'].get('class_id')} ({n} คาบ) ไปให้ {target}"
+        suggestions.append({"filename": r["filename"], "line": r["line"], "set": {"teacher_id": target}, "label": label})
+        moved.append(f"{label} → {tid} เหลือ {cur} คาบ, {target} เป็น {cap(target) - room[target]} คาบ")
+    if moved:
+        lines.append("ตัวอย่างการย้าย (กดปุ่มด้านล่างเพื่อเลือก — เลือกได้หลายรายการ): " + "; ".join(moved))
+    if cur > cap(tid):
+        lines.append("แม้ย้ายตามตัวอย่าง ภาระยังเกิน — ต้องเพิ่มครูหรือเพิ่มคาบเวลาด้วย")
+    lines.append("หรือถ้าไม่ย้ายวิชา: เพิ่มคาบเวลาในไฟล์ timeslots ให้เพียงพอกับภาระของครู")
+    return lines, suggestions
+
+
+def guidance(issue: dict[str, Any], rows: list[dict[str, Any]], report: Report) -> tuple[list[str], list[dict[str, Any]]]:
+    """(how-to-fix lines, extra one-click suggestions) for an error left for a person."""
+    if issue["code"] in ("teacher_exceeds_slots", "teacher_overload"):
+        lines, extra = teacher_help(issue, rows, report)
+        if lines:
+            return lines, extra
+    lines = list(GUIDE.get(issue["code"], []))
+    if issue["code"].startswith("invalid_"):
+        lines = ["แก้ค่าให้ตรงรูปแบบและช่วงที่อนุญาตของคอลัมน์นี้ (ดูคำอธิบายคอลัมน์ใน Template)"]
+    if issue.get("suggestion"):
+        lines.append(str(issue["suggestion"]))
+    return lines, []
+
+
+def tables_out(tables: dict[str, Table], limit: int = 3000) -> list[dict[str, Any]]:
+    """Every row of every file (with its line number), so the page can show and edit all of them."""
+    out = []
+    for key, t in tables.items():
+        if t.inp is None:
+            continue
+        cols = SPECS[key].column_names
+        rows = []
+        for line, idx in t.by_line.items():
+            if idx in t.drop:
+                continue
+            r = t.inp.rows[idx]
+            rows.append({"line": line, "values": {c: ((r.get(h) or "") if (h := t.header(c)) else "") for c in cols}})
+        out.append({"dataset": key, "filename": t.filename, "columns": cols, "rows": rows[:limit], "truncated": len(rows) > limit})
+    return out
+
+
 # ------------------------------------------------------------------------------------------- entry point
 def _tables(files: list[tuple[str, bytes]]) -> dict[str, Table]:
     tables: dict[str, Table] = {}
@@ -466,9 +584,11 @@ def _result(db: Session, before: dict[str, Any], current: list[tuple[str, bytes]
         "fixes": [asdict(f) for f in fixes],
         "before": before,
         "report": rep,
-        "manual": [{**i, "reason": _manual(i), "rows": rows, "suggestions": suggestions(i, rows, after)}
-                   for i in rep["issues"] if i["severity"] == "error" for rows in [related_rows(i, tables, after)]],
+        "manual": [{**i, "reason": _manual(i), "rows": rows, "suggestions": suggestions(i, rows, after) + extra, "guidance": lines}
+                   for i in rep["issues"] if i["severity"] == "error"
+                   for rows in [related_rows(i, tables, after)] for lines, extra in [guidance(i, rows, after)]],
         "files": [{"filename": n, "content": d.decode("utf-8-sig")} for n, d in current],
+        "tables": tables_out(tables),
     }
 
 
@@ -515,8 +635,12 @@ def apply_edits(db: Session, files: list[tuple[str, bytes]], edits: list[dict[st
     edits: [{"filename", "line", "column", "value"}] or [{"filename", "line", "delete": true}].
     Lines are the line numbers of the files as sent (the ones the report and `rows` showed).
     """
+    from .dataset_adapter import adapt
     from .services import validate_uploads
 
+    adapted = adapt(files)
+    if adapted is not None:           # teacher/subject/.../teach/register set: edit the converted (canonical) files
+        files = list(adapted.files)
     before, _ = validate_uploads(db, files)
     tables = {t.filename: t for t in _tables(files).values()}
     done: list[Fix] = []

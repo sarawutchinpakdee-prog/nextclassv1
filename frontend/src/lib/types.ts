@@ -202,10 +202,13 @@ export interface AutofixResult {
   report: ValidationReport;
   manual: ManualIssue[];
   files: { filename: string; content: string }[];
+  /** every row of every file with its line number, so the page can show and edit all of them */
+  tables: EditTable[];
 }
+export interface EditTable { dataset: string; filename: string; columns: string[]; rows: { line: number; values: Record<string, string> }[]; truncated: boolean }
 
 /** A file row a person can edit to fix an error left over by auto-fix (line = line in the file as sent). */
 export interface FixRow { dataset: string; filename: string; line: number; values: Record<string, string>; focus: string | null }
 export interface FixSuggestion { filename: string; line: number; set: Record<string, string>; label: string }
-export type ManualIssue = Issue & { reason: string; rows: FixRow[]; suggestions: FixSuggestion[] };
+export type ManualIssue = Issue & { reason: string; rows: FixRow[]; suggestions: FixSuggestion[]; guidance: string[] };
 export type FixEdit = { filename: string; line: number; column: string; value: string } | { filename: string; line: number; delete: true };

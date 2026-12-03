@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Download, FileSpreadsheet, FileWarning, FlaskConical, Loader2, ShieldCheck, Trash2, UploadCloud, Wand2, X } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, FileWarning, FlaskConical, Loader2, ShieldCheck, Table2, Trash2, UploadCloud, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AutofixPanel from "../components/AutofixPanel";
 import ReportView from "../components/ReportView";
@@ -123,6 +123,7 @@ export default function ImportPage() {
   const [busy, setBusy] = useState<"validate" | "import" | "demo" | "fix" | null>(null);
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [fixed, setFixed] = useState<AutofixResult | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -261,6 +262,20 @@ export default function ImportPage() {
     setFixed(prev ? { ...r, fixes: [...prev.fixes, ...r.fixes], before: prev.before } : r);
   }
 
+  /** Open the editor for every file: the files are converted/checked first (no edits), so every row can be changed. */
+  async function openEditor() {
+    setBusy("fix");
+    try {
+      const r = await api.editFiles(uploadSet(), []);
+      applyResult(r, fixed);
+      setEditorOpen(true);
+    } catch (e) {
+      setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   /** A person's own fixes from the "แก้เอง" dialog; errors are re-checked right away. */
   async function manualEdit(edits: FixEdit[]) {
     const r = await api.editFiles(uploadSet(), edits);
@@ -327,7 +342,12 @@ export default function ImportPage() {
               {busy === "import" ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />} นำเข้า
             </button>
             {files.length > 0 && (
-              <button className="btn-danger" onClick={() => { setFiles([]); setReport(null); setFixed(null); }} disabled={!!busy} aria-label="ล้างไฟล์"><Trash2 size={16} /></button>
+              <button className="btn-ghost" onClick={openEditor} disabled={byKey.pending || !!busy} title="ดูและแก้ข้อมูลของทุกไฟล์ก่อนนำเข้า">
+                {busy === "fix" ? <Loader2 size={16} className="animate-spin" /> : <Table2 size={16} />} แก้ไขข้อมูล
+              </button>
+            )}
+            {files.length > 0 && (
+              <button className="btn-danger" onClick={() => { setFiles([]); setReport(null); setFixed(null); setEditorOpen(false); }} disabled={!!busy} aria-label="ล้างไฟล์"><Trash2 size={16} /></button>
             )}
           </div>
           {files.length > 0 && (
@@ -431,7 +451,7 @@ export default function ImportPage() {
           </button>
         </div>
       )}
-      {fixed && <div className="mt-4"><AutofixPanel result={fixed} specs={specs.data ?? []} onEdit={manualEdit} /></div>}
+      {fixed && <div className="mt-4"><AutofixPanel result={fixed} specs={specs.data ?? []} onEdit={manualEdit} editorOpen={editorOpen} /></div>}
       {report && <div className="mt-4"><ReportView report={report} key={JSON.stringify(report.summary)} /></div>}
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

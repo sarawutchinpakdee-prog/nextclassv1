@@ -1,7 +1,8 @@
-import { ArrowRight, CheckCircle2, Download, Hand, Lightbulb, Loader2, Pencil, Save, Trash2, Wand2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Download, Hand, Lightbulb, Loader2, Pencil, Save, Table2, Trash2, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { DATASET_META, cn } from "../lib/meta";
 import type { AutofixResult, DatasetInfo, FixEdit, FixRow, ManualIssue } from "../lib/types";
+import DataEditor from "./DataEditor";
 import { Modal } from "./states";
 import { Card, CardHeader } from "./ui";
 
@@ -19,8 +20,8 @@ function download(name: string, content: string) {
 
 const dsName = (k: string) => DATASET_META[k]?.label ?? k;
 
-export default function AutofixPanel({ result, specs, onEdit }: {
-  result: AutofixResult; specs: DatasetInfo[]; onEdit: (edits: FixEdit[]) => Promise<void>;
+export default function AutofixPanel({ result, specs, onEdit, editorOpen }: {
+  result: AutofixResult; specs: DatasetInfo[]; onEdit: (edits: FixEdit[]) => Promise<void>; editorOpen?: boolean;
 }) {
   const after = result.report.summary.errors;
   const [editing, setEditing] = useState<ManualIssue | null>(null);
@@ -69,6 +70,7 @@ export default function AutofixPanel({ result, specs, onEdit }: {
                 <div className="min-w-0 flex-1">
                   <div className="text-rose-800"><b>{dsName(m.dataset)}</b>{m.row != null && ` · บรรทัด ${m.row}`} — <span data-no-i18n>{m.message}</span></div>
                   <div className="mt-0.5 text-ink-600">{m.reason}{m.suggestion && <span className="text-ink-500"> · {m.suggestion}</span>}</div>
+                  <Guidance lines={m.guidance} />
                 </div>
                 {m.rows.length > 0 ? (
                   <button type="button" className="btn-primary shrink-0 px-3 py-1.5 text-xs" onClick={() => setEditing(m)}><Pencil size={13} /> แก้เอง</button>
@@ -78,6 +80,14 @@ export default function AutofixPanel({ result, specs, onEdit }: {
           </ul>
         </div>
       )}
+
+      <details className="mt-4 rounded-2xl border border-sage-100 bg-white/60 p-3" open={editorOpen} key={editorOpen ? "open" : "closed"}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold text-ink-800">
+          <Table2 size={16} /> แก้ไขข้อมูลทุกไฟล์ <span className="text-xs font-normal text-ink-500">— แก้ช่องไหนก็ได้ หรือลบแถว แล้วระบบตรวจใหม่ให้ทันที</span>
+          <ChevronDown size={15} className="ml-auto text-ink-400" />
+        </summary>
+        <div className="mt-3"><DataEditor tables={result.tables ?? []} specs={specs} onEdit={onEdit} /></div>
+      </details>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <span className="text-xs text-ink-500">ดาวน์โหลดไฟล์ที่แก้แล้ว (UTF-8):</span>
@@ -94,6 +104,17 @@ export default function AutofixPanel({ result, specs, onEdit }: {
   );
 }
 
+/** "แนวทางการแก้": concrete steps for one error, worked out from the data (who is over, who has room, what to move). */
+function Guidance({ lines }: { lines?: string[] }) {
+  if (!lines?.length) return null;
+  return (
+    <div className="rounded-xl border border-sage-200 bg-sage-50/70 px-3 py-2 text-xs text-ink-700">
+      <div className="mb-1 flex items-center gap-1.5 font-bold text-sage-800"><Lightbulb size={13} /> แนวทางการแก้</div>
+      <ul className="list-disc space-y-0.5 pl-4" data-no-i18n>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+    </div>
+  );
+}
+
 /** Edit the rows behind one error: change cells, or delete a row. */
 function FixDialog({ issue, specs, onClose, onSave }: {
   issue: ManualIssue; specs: DatasetInfo[]; onClose: () => void; onSave: (edits: FixEdit[]) => Promise<void>;
@@ -106,13 +127,13 @@ function FixDialog({ issue, specs, onClose, onSave }: {
   const set = (r: FixRow, c: string, v: string) => setVals((x) => ({ ...x, [key(r)]: { ...x[key(r)], [c]: v } }));
   // suggested values from the server that clash with nothing (new unused id / room number, free period, times
   // that do not overlap, the allowed limit, "หมายถึง 'T013'") -> filled in with one click, still editable
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   function fillSuggestion(i: number) {
     const s = issue.suggestions[i];
     const k = `${s.filename}:${s.line}`;
     setVals((x) => ({ ...x, [k]: { ...x[k], ...s.set } }));
     setDel((x) => ({ ...x, [k]: false }));
-    setPicked(i);
+    setPicked((p) => new Set(p).add(i));
   }
 
   async function save() {
@@ -136,6 +157,7 @@ function FixDialog({ issue, specs, onClose, onSave }: {
         <div className="font-semibold" data-no-i18n>{issue.message}</div>
         <div className="mt-0.5 text-ink-600">{issue.reason}</div>
       </div>
+      <div className="mt-2"><Guidance lines={issue.guidance} /></div>
       {issue.suggestions.length > 0 && (
         <div className="mt-2 rounded-xl border border-sage-200 bg-sage-50/70 p-2">
           <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-sage-800"><Lightbulb size={14} /> การแก้ไขที่แนะนำ (ไม่ซ้ำ/ไม่ชนกับข้อมูลอื่น)</div>
@@ -143,7 +165,7 @@ function FixDialog({ issue, specs, onClose, onSave }: {
             {issue.suggestions.map((s, i) => (
               <button key={i} type="button" onClick={() => fillSuggestion(i)}
                 className={cn("rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
-                  picked === i ? "border-sage-600 bg-sage-600 text-white" : "border-sage-200 bg-white text-sage-800 hover:border-sage-400")}>
+                  picked.has(i) ? "border-sage-600 bg-sage-600 text-white" : "border-sage-200 bg-white text-sage-800 hover:border-sage-400")}>
                 {s.label}
               </button>
             ))}

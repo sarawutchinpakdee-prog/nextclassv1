@@ -78,3 +78,42 @@ def test_teacher_with_more_periods_than_slots_blocks_the_import(client):
     # the commit is refused too, and nothing is written
     r = client.post("/api/import/commit", files=files).json()
     assert r["committed"] is False
+
+
+def _overloaded_files():
+    """Two groups both study S1 (6 periods) with T1 -> T1 has 12 periods but the week has only 10 teaching slots."""
+    slots = [[f"MON_P{p:02d}", "MON", f"P{p:02d}", f"{7 + p:02d}:00", f"{7 + p:02d}:50", 0, 1, ""] for p in range(1, 11)]
+    return [
+        ("teacher.csv", _csv(["teacher_id", "teacher_name", "department"], [["T1", "ครูหนึ่ง", "IT"], ["T2", "ครูสอง", "IT"]])),
+        ("subject.csv", _csv(["subject_id", "subject_name", "theory_hours", "practice_hours", "credit"], [["S1", "เว็บ", 3, 3, 3], ["S2", "อังกฤษ", 0, 2, 1]])),
+        ("room.csv", _csv(["room_id", "room_name", "room_type"], [["R1", "401", "ห้องเรียนทฤษฎี"], ["R2", "402", "ห้องเรียนทฤษฎี"]])),
+        ("student_group.csv", _csv(["group_id", "group_name"], [["G1", "ก1"], ["G2", "ก2"]])),
+        ("timeslot.csv", _csv(["timeslot_id", "day", "period", "start_time", "end_time", "is_lunch", "teaching_allowed", "note"], slots)),
+        ("teach.csv", _csv(["teacher_id", "subject_id"], [["T1", "S1"], ["T2", "S2"]])),
+        ("register.csv", _csv(["group_id", "subject_id", "theory_hours", "practice_hours", "credit"],
+                              [["G1", "S1", 3, 3, 3], ["G2", "S1", 3, 3, 3], ["G1", "S2", 0, 2, 1]])),
+    ]
+
+
+def test_import_page_gives_how_to_fix_advice_with_one_click_moves(client):
+    files = [("files", (n, d, "text/csv")) for n, d in _overloaded_files()]
+    d = client.post("/api/import/autofix", files=files).json()
+    item = next(m for m in d["manual"] if m["code"] == "teacher_exceeds_slots")
+    text = " ".join(item["guidance"])
+    assert "T1" in text and "T2" in text and "ย้าย" in text           # who is over, who has room, what to move
+    move = next(s for s in item["suggestions"] if "ไปให้ T2" in s["label"])
+    assert move["filename"] == "teaching_assignments.csv" and move["set"] == {"teacher_id": "T2"}
+    assert any(t["filename"] == "teaching_assignments.csv" and t["rows"] for t in d["tables"])   # every file is editable
+
+    # applying the suggested move through the edit endpoint fixes the error
+    canon = [("files", (f["filename"], f["content"].encode("utf-8"), "text/csv")) for f in d["files"]]
+    edits = [{"filename": move["filename"], "line": move["line"], "column": "teacher_id", "value": "T2"}]
+    r = client.post("/api/import/edit", files=canon, data={"edits": __import__("json").dumps(edits)}).json()
+    assert r["report"]["summary"]["errors"] == 0, [i["message"] for i in r["report"]["issues"] if i["severity"] == "error"]
+
+
+def test_edit_endpoint_converts_a_teach_register_set_first_and_returns_every_table(client):
+    files = [("files", (n, d, "text/csv")) for n, d in _overloaded_files()]
+    r = client.post("/api/import/edit", files=files, data={"edits": "[]"}).json()
+    assert {t["filename"] for t in r["tables"]} >= {"teachers.csv", "subjects.csv", "rooms.csv", "classes.csv", "timeslots.csv", "teaching_assignments.csv"}
+    assert {f["filename"] for f in r["files"]} >= {"teaching_assignments.csv"}      # the converted files replace the originals

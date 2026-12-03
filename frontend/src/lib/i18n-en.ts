@@ -1281,6 +1281,21 @@ const en: Record<string, string> = {
   "ถ้ามีลิงก์ QR ที่ใช้งานอยู่ตรึงเวอร์ชันนี้ไว้ ระบบจะไม่ให้ลบ": "If an active QR link is pinned to this version, it cannot be deleted",
   "การลบถูกบันทึกในบันทึกการใช้งาน": "The deletion is recorded in the audit log",
   "ลบตารางที่สร้างไว้นี้ (ยังไม่ได้ถูกยืนยันเป็นเวอร์ชัน) ออกจากระบบ กู้คืนไม่ได้ — ตารางปัจจุบันและเวอร์ชันในประวัติไม่ถูกแตะ": "Delete this generated timetable (not yet confirmed as a version) from the system. This cannot be undone — the current timetable and versions in the history are untouched",
+  "แก้ไขข้อมูลทุกไฟล์": "Edit every file",
+  "— แก้ช่องไหนก็ได้ หรือลบแถว แล้วระบบตรวจใหม่ให้ทันที": "— change any cell or delete a row, and everything is re-checked at once",
+  "แนวทางการแก้": "How to fix it",
+  "ยังไม่มีข้อมูลให้แก้ — เลือกไฟล์ก่อน": "Nothing to edit yet — choose files first",
+  "ค้นหาในไฟล์นี้": "Search in this file",
+  "แถว": "rows",
+  "แสดงเฉพาะแถวแรก ๆ ของไฟล์ใหญ่": "Only the first rows of a large file are shown",
+  "ล้างที่แก้": "Clear edits",
+  "บันทึกการแก้และตรวจใหม่{0}": "Save edits and re-check{0}",
+  "ไม่มีแถว": "No rows",
+  "ก่อนหน้า": "Previous",
+  "หน้า {0} / {1}": "Page {0} / {1}",
+  "ถัดไป": "Next",
+  "ดูและแก้ข้อมูลของทุกไฟล์ก่อนนำเข้า": "View and edit the data of every file before importing",
+  "แก้ไขข้อมูล": "Edit data",
 };
 
 export default en;
