@@ -2,7 +2,8 @@ import { CalendarX2, Loader2, RotateCcw, Save } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DAY_TH, cn } from "../lib/meta";
 import { planningApi, type Availability } from "../lib/planningApi";
-import { Card, CardHeader, ErrorBox, Spinner } from "./ui";
+import { AnimatePresence } from "framer-motion";
+import { Card, CardHeader, ErrorBox, Spinner, Toast } from "./ui";
 
 const key = (d: string, p: number) => `${d}-${p}`;
 
@@ -14,11 +15,11 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const drag = useRef<null | boolean>(null);   // true = selecting, false = clearing
 
   const load = () => {
-    setErr(null); setMsg(null); setData(null);
+    setErr(null); setData(null);
     planningApi.availability(teacherId).then((d) => {
       const s = new Set(d.unavailable.map((c) => key(c.day, c.period)));
       setData(d); setSel(new Set(s)); setSaved(s);
@@ -48,14 +49,14 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
   };
 
   const save = async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true);
     try {
       const cells = [...sel].map((k) => { const i = k.lastIndexOf("-"); return { day: k.slice(0, i), period: Number(k.slice(i + 1)) }; });
       const r = await planningApi.saveAvailability(teacherId, cells);
       setSaved(new Set(sel));
-      setMsg(`บันทึกแล้ว ${r.saved} คาบ — มีผลตอนสั่งจัดตารางครั้งถัดไป`);
+      setToast({ kind: "success", message: `บันทึกแล้ว ${r.saved} คาบ — มีผลตอนสั่งจัดตารางครั้งถัดไป` });
     } catch (e) {
-      setMsg(`บันทึกไม่สำเร็จ: ${(e as Error).message}`);
+      setToast({ kind: "error", message: `บันทึกไม่สำเร็จ: ${(e as Error).message}` });
     } finally { setBusy(false); }
   };
 
@@ -124,10 +125,10 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-rose-200 align-middle" />ไม่ว่าง ({sel.size} คาบ)</span>
             {soft.size > 0 && <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" />ไม่สะดวกแบบ soft (แก้ใน constraints.csv)</span>}
             {dirty && <span className="font-semibold text-amber-600">ยังไม่ได้บันทึก</span>}
-            {msg && <span className="font-semibold text-sage-700">{msg}</span>}
           </div>
         </>
       )}
+      <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </Card>
   );
 }

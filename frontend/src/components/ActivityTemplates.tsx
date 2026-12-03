@@ -2,7 +2,8 @@ import { CalendarClock, Check, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DAY_TH, cn } from "../lib/meta";
 import { planningApi, type ActivityPreview, type ActivityTemplate } from "../lib/planningApi";
-import { Card, CardHeader, ErrorBox, Spinner } from "./ui";
+import { AnimatePresence } from "framer-motion";
+import { Card, CardHeader, ErrorBox, Spinner, Toast } from "./ui";
 
 type Tpl = ActivityTemplate & { applied?: boolean };
 
@@ -18,6 +19,7 @@ export default function ActivityTemplates({ isAdmin, onChanged }: { isAdmin: boo
   const [prev, setPrev] = useState<ActivityPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
 
   const load = () => {
     setErr(null);
@@ -40,18 +42,18 @@ export default function ActivityTemplates({ isAdmin, onChanged }: { isAdmin: boo
     setBusy(true); setMsg(null);
     try {
       const r = await planningApi.applyActivity({ key: active, day, periods });
-      setMsg(`ใส่แล้ว: ${r.created.assignments ?? 0} กลุ่มมีคาบกิจกรรม (fixed_slot ${r.created.fixed_slot ?? 0} แถว)` +
-        ((r.created.reserved ?? 0) ? `, กันเวลา ${r.created.reserved} แถว` : "") + " — สั่งจัดตารางใหม่เพื่อให้มีผล");
+      setToast({ kind: "success", message: `ใส่แล้ว: ${r.created.assignments ?? 0} กลุ่มมีคาบกิจกรรม (fixed_slot ${r.created.fixed_slot ?? 0} แถว)` +
+        ((r.created.reserved ?? 0) ? `, กันเวลา ${r.created.reserved} แถว` : "") + " — สั่งจัดตารางใหม่เพื่อให้มีผล" });
       load(); onChanged?.();
-    } catch (e) { setMsg(`ใส่ไม่สำเร็จ: ${(e as Error).message}`); } finally { setBusy(false); }
+    } catch (e) { setToast({ kind: "error", message: `ใส่ไม่สำเร็จ: ${(e as Error).message}` }); } finally { setBusy(false); }
   };
   const remove = async (key: string) => {
     setBusy(true); setMsg(null);
     try {
       const r = await planningApi.removeActivity(key);
-      setMsg(`เอาออกแล้ว ${r.removed} แถว`);
+      setToast({ kind: "success", message: `เอาออกแล้ว ${r.removed} แถว` });
       load(); onChanged?.();
-    } catch (e) { setMsg(`เอาออกไม่สำเร็จ: ${(e as Error).message}`); } finally { setBusy(false); }
+    } catch (e) { setToast({ kind: "error", message: `เอาออกไม่สำเร็จ: ${(e as Error).message}` }); } finally { setBusy(false); }
   };
 
   const allPeriods = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -133,6 +135,7 @@ export default function ActivityTemplates({ isAdmin, onChanged }: { isAdmin: boo
           {msg && <div className="mt-3 text-xs font-semibold text-sage-700">{msg}</div>}
         </>
       )}
+      <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </Card>
   );
 }

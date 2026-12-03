@@ -1,6 +1,7 @@
 import { motion, type HTMLMotionProps } from "framer-motion";
 import { AlertCircle, CheckCircle2, Info, Loader2, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/meta";
 import type { Severity } from "../lib/types";
 
@@ -119,20 +120,42 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 
 export function Toast({ kind, message, onClose }: { kind: "success" | "error"; message: string; onClose: () => void }) {
   const Icon = kind === "success" ? CheckCircle2 : AlertCircle;
+  // Keep the latest onClose without restarting the auto-close timer on every parent render.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const t = setTimeout(onClose, 5000);
-    return () => clearTimeout(t);
-  }, [message, onClose]);
-  return (
+    const t = setTimeout(() => close.current(), kind === "success" ? 4000 : 7000);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    window.addEventListener("keydown", esc);
+    return () => { clearTimeout(t); window.removeEventListener("keydown", esc); };
+  }, [kind, message]);
+  // Portal to <body> so a transformed ancestor (animated Card) can't pull it off-centre.
+  return createPortal(
     <motion.div
-      initial={{ opacity: 0, y: 20, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20 }}
-      className={cn("glass-strong fixed bottom-24 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 px-4 py-3 text-sm md:bottom-6",
-        kind === "success" ? "text-sage-800" : "text-rose-700")}
-      role="status"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-900/20 p-4 backdrop-blur-[2px] print:hidden"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}
     >
-      <Icon size={18} className="shrink-0" />
-      <span className="flex-1">{message}</span>
-      <button onClick={onClose} className="text-xs font-semibold text-ink-400 hover:text-ink-700">ปิด</button>
-    </motion.div>
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        className={cn("glass-strong flex w-full max-w-sm flex-col items-center gap-3 px-6 py-6 text-center shadow-xl ring-1",
+          kind === "success" ? "ring-sage-200" : "ring-rose-200")}
+        role={kind === "success" ? "status" : "alert"} aria-live="assertive"
+      >
+        <span className={cn("grid h-12 w-12 place-items-center rounded-full",
+          kind === "success" ? "bg-sage-100 text-sage-700" : "bg-rose-100 text-rose-600")}>
+          <Icon size={26} />
+        </span>
+        <div className={cn("text-base font-semibold", kind === "success" ? "text-sage-800" : "text-rose-700")}>
+          {kind === "success" ? "สำเร็จ" : "ไม่สำเร็จ"}
+        </div>
+        <p className="text-sm leading-relaxed text-ink-600">{message}</p>
+        <button onClick={onClose} autoFocus
+          className={cn("mt-1 rounded-xl px-6 py-2 text-sm font-semibold text-white transition",
+            kind === "success" ? "bg-sage-600 hover:bg-sage-700" : "bg-rose-500 hover:bg-rose-600")}>ตกลง</button>
+      </motion.div>
+    </motion.div>,
+    document.body,
   );
 }
