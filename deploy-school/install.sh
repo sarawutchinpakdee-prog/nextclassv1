@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# ติดตั้ง Next Class บน Ubuntu Server (รันครั้งแรกครั้งเดียว):   sudo bash ./install.sh
+# ติดตั้ง Next Class บน Ubuntu / Debian (VM หรือ Proxmox CT) รันครั้งแรกครั้งเดียว:   sudo bash ./install.sh
+#   (ถ้าเข้าเป็น root อยู่แล้ว เช่นใน CT Debian ที่ยังไม่มี sudo:  bash ./install.sh)
 # - ลง Docker ถ้ายังไม่มี
 # - สร้าง .env พร้อมรหัสผ่านฐานข้อมูล / JWT_SECRET / รหัส Admin แบบสุ่ม
 # - build และเปิดระบบ แล้วพิมพ์ที่อยู่เว็บ + รหัส Admin ให้
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if [ "$(id -u)" -ne 0 ]; then echo "กรุณารันด้วย sudo:  sudo bash ./install.sh"; exit 1; fi
+if [ "$(id -u)" -ne 0 ]; then echo "กรุณารันด้วย sudo:  sudo bash ./install.sh  (หรือเข้าเป็น root แล้วรัน bash ./install.sh)"; exit 1; fi
 
 # Proxmox CT (LXC) ต้องเปิด Nesting (และ keyctl ถ้าเป็น Unprivileged) ไม่งั้น Docker ทำงานไม่ได้
 VIRT=$(systemd-detect-virt -c 2>/dev/null || true)
+[ -z "$VIRT" ] && grep -qa "container=lxc" /proc/1/environ 2>/dev/null && VIRT=lxc
 if [ "$VIRT" = "lxc" ]; then echo "ตรวจพบว่าเป็น Proxmox CT (LXC)"; fi
 ct_help() {
   echo
@@ -21,10 +23,22 @@ command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y ca-
 
 echo "== 1/4 ตรวจ Docker =="
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-  echo "ยังไม่มี Docker -> กำลังติดตั้ง (ใช้เวลา 1-3 นาที)"
+  echo "ยังไม่มี Docker -> กำลังติดตั้งจาก repo ทางการของ Docker (ใช้เวลา 1-3 นาที)"
+  # รองรับ Debian (เช่น 13 trixie) และ Ubuntu (เช่น 24.04 noble, 25.04 plucky)
+  . /etc/os-release
+  case "${ID:-}" in
+    debian|ubuntu) ;;
+    *) echo "รองรับเฉพาะ Debian หรือ Ubuntu (เครื่องนี้คือ ${ID:-ไม่ทราบ})"; exit 1;;
+  esac
   apt-get update -y
-  apt-get install -y ca-certificates curl
-  curl -fsSL https://get.docker.com | sh
+  apt-get install -y ca-certificates curl gnupg
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID ${VERSION_CODENAME} stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update -y
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 docker compose version

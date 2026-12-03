@@ -51,8 +51,8 @@
 
 กด **Finish** → เลือก VM `nextclass` → **Start** → **Console**
 
-> ทำไมใช้ VM ไม่ใช้ LXC: Docker ใน LXC ต้องเปิด nesting/keyctl และมักติดสิทธิ์ ส่วน VM ทำงานได้แน่นอนกว่า
 > ทรัพยากรด้านบนพอสำหรับครูทั้งโรงเรียนและการจัดตาราง (ตัวจัดตารางใช้ CPU 4 core ตามค่า `SOLVER_NUM_WORKERS=4`)
+> อยากใช้ **CT (LXC)** แทน VM ก็ได้ ประหยัด RAM และติดตั้งเร็วกว่า ดูหัวข้อ **ทางเลือก: ติดตั้งใน CT** ด้านล่าง แล้วข้ามขั้นที่ 2-3
 
 ## ขั้นที่ 3 · ติดตั้ง Ubuntu Server (ใน Console)
 
@@ -72,6 +72,61 @@
 ```bash
 sudo apt update && sudo apt install -y qemu-guest-agent git && sudo systemctl start qemu-guest-agent
 ```
+
+## ทางเลือก: ติดตั้งใน CT (LXC) แทน VM
+
+CT ใช้ kernel ร่วมกับ Proxmox จึงเบากว่า VM (กิน RAM น้อยกว่า, เปิดเครื่องไม่กี่วินาที) และรัน Docker ได้
+ถ้าเปิด **Nesting** ให้ ทำแทนขั้นที่ 2-3 ดังนี้ แล้วไปต่อขั้นที่ 4
+
+**1) เลือกเทมเพลต** · ใช้ **`debian-13-standard`** (แนะนำ: เสถียร รองรับระยะยาว) ซึ่งมีในเครื่องแล้วที่ **local (pve) → CT Templates**
+(ทางเลือก: `ubuntu-25.04-standard` ใช้ได้ ขั้นตอนเหมือนกัน แต่รุ่นนี้หมดอายุซัพพอร์ตแล้วตั้งแต่ ม.ค. 2026 จึงไม่ได้รับอัปเดตความปลอดภัย · ไม่ควรใช้ rockylinux หรือ turnkey เพราะสคริปต์รองรับเฉพาะ Debian/Ubuntu)
+
+**2) Create CT** (ปุ่มมุมขวาบน ข้าง Create VM)
+
+| แท็บ | ค่าที่ใส่ |
+|---|---|
+| General | Hostname: `nextclass` · Resource Pool: `ai-pool` · ตั้ง Password ของ root · ติ๊ก **Unprivileged container** และ **Nesting** (ค่าเดิมติ๊กไว้แล้ว ห้ามเอาออก) |
+| Template | `debian-13-standard_13.6-1` |
+| Disks | Storage: `local-lvm` · Disk size: **40** GB |
+| CPU | Cores: **4** |
+| Memory | Memory **6144** MB (ขั้นต่ำ 4096) · Swap **1024** MB |
+| Network | Bridge `vmbr0` · IPv4: **Static** เช่น `192.168.1.50/24` + Gateway (ตามที่ฝ่ายไอทีให้) หรือ DHCP |
+| DNS | ค่าเดิม (ใช้ของ Proxmox) |
+
+ที่หน้า Confirm **อย่าเพิ่งติ๊ก Start after created** → Finish
+
+**3) เปิด keyctl** · เลือก CT → **Options → Features → Edit** → ติ๊ก **keyctl** และ **nesting** → OK
+แล้วที่ **Options → Start at boot** → Yes · จากนั้นกด **Start**
+
+> ถ้าช่อง Features แก้ไม่ได้ (สีเทา) ให้ผู้ดูแล Proxmox ช่วยติ๊กให้ หรือรันบนเครื่อง Proxmox: `pct set <เลข CT> --features nesting=1,keyctl=1`
+
+**4) เตรียมเครื่อง** · กด **Console** เข้าด้วย `root` และรหัสที่ตั้งไว้:
+
+```bash
+apt update && apt full-upgrade -y && apt install -y sudo git curl openssh-server
+adduser teacher                 # ตั้งรหัสผ่าน ส่วนคำถามอื่นกด Enter ผ่านได้
+usermod -aG sudo teacher        # ให้ใช้ sudo ได้
+ip -4 addr show eth0            # ดู IP ของ CT (ถ้าใช้ DHCP)
+```
+
+เทมเพลต Debian ไม่มี `sudo`/`curl`/`git` มาให้ คำสั่งด้านบนลงให้ครบ และ Debian ไม่ให้ root เข้าทาง ssh ด้วยรหัสผ่าน
+จึงสร้างผู้ใช้ `teacher` ไว้ ssh (ขั้นที่ 4 ใช้ `ssh teacher@IP-ของ-CT`)
+จากนั้นทำขั้นที่ 4 เป็นต้นไปตามปกติ: `install.sh` ลง Docker จาก repo ทางการของ Docker สำหรับ Debian 13 ให้เอง
+ตรวจเองว่าอยู่ใน CT และทดสอบว่า Docker รันได้ก่อนติดตั้ง ไม่ต้องลง `qemu-guest-agent` ใน CT
+(ถ้าจะรันจาก Console ในฐานะ root เลยก็ได้: `bash ./install.sh` ไม่ต้องมี sudo)
+
+**ข้อควรระวังของ CT**
+
+- **ต้องเป็น Unprivileged + Nesting + keyctl** ถ้าขาดอันใด `install.sh` จะหยุดพร้อมบอกวิธีแก้ อย่าแก้ด้วยการเปลี่ยนเป็น Privileged (ปลอดภัยน้อยกว่า)
+- **AppArmor**: ถ้า build ผ่านแต่คอนเทนเนอร์เปิดไม่ได้ และ log มีคำว่า `permission denied` กับ `apparmor` หรือ
+  `net.ipv4.ip_unprivileged_port_start` แปลว่า Proxmox ยังไม่ได้อัปเดตแพ็กเกจ LXC ให้รับ Docker รุ่นใหม่
+  ให้ผู้ดูแลอัปเดต Proxmox (`apt update && apt full-upgrade` บนเครื่อง pve) แล้วรีสตาร์ต CT
+  ถ้ายังไม่หาย ทางที่ง่ายที่สุดคือย้ายไปใช้ VM (ขั้นที่ 2-3)
+- **สำรองข้อมูล**: ข้อมูลฐานข้อมูลอยู่ในดิสก์ของ CT (Docker volume) และไฟล์สำรองรายวันอยู่ใน `backups/` ใน CT เดียวกัน
+  ตั้ง **Datacenter → Backup → Add** ให้ CT นี้ (Mode: **Snapshot**, รายสัปดาห์) ไปยัง storage อื่นถ้ามี และคัดลอก `backups/` ออกนอกเครื่องเป็นระยะ
+  (ไฟล์ `.dump` รายวันกู้ได้แน่นอนกว่า snapshot ที่ถ่ายขณะฐานข้อมูลกำลังเขียน)
+- **RAM**: ถ้าจัดตารางแล้วแอปรีสตาร์ตเอง ให้เพิ่ม Memory ของ CT (Resources → Memory) ปรับได้ทันทีไม่ต้องรีบูต
+- ถ้าไม่แน่ใจ **VM ปลอดภัยและแก้ปัญหาง่ายกว่า** CT เหมาะเมื่อ RAM ของเครื่อง Proxmox มีจำกัด
 
 ## ขั้นที่ 4 · เชื่อมต่อเข้าเครื่องจาก Windows
 
@@ -201,6 +256,7 @@ sudo bash ./migrate-from-supabase.sh
 |---|---|
 | เปิดเว็บไม่ขึ้นเลย | ping IP เครื่องได้ไหม · `sudo docker compose ps` ทุกตัวต้อง Up · เครื่องครูอยู่วงแลนเดียวกันหรือไม่ |
 | ขึ้น 502 Bad Gateway | แอปกำลังเริ่มหรือล้ม → `sudo docker compose logs app --tail 50` |
+| `install.sh` แจ้งว่า Docker ใน CT ทำงานไม่ได้ | เปิด nesting + keyctl ที่ Options → Features แล้ว Shutdown/Start CT ใหม่ (ดูหัวข้อติดตั้งใน CT) |
 | `install.sh` หยุดตอน build | อินเทอร์เน็ตของเครื่องถูกบล็อก → ให้ไอทีอนุญาต `pypi.org`, `registry.npmjs.org`, `docker.io`, `download.docker.com` |
 | พอร์ต 80 ถูกใช้แล้ว | ใน `.env` ตั้ง `HTTP_PORT=8080` → `sudo docker compose up -d` → เข้า `http://IP:8080` |
 | ย้ายข้อมูลแล้วต่อ Supabase ไม่ได้ | ใช้ URI แบบ **Session pooler** พอร์ต 5432 และใส่รหัสผ่านถูกต้อง |
