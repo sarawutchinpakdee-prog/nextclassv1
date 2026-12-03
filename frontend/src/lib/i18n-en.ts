@@ -831,6 +831,26 @@ const en: Record<string, string> = {
   "{0} รายการ": "{0} items",
   "อัปเดต {0}": "updated {0}",
   "{0}ทั้งหมด ({1})": "All {0} ({1})",
+  // subject colours (timetable)
+  "สีของวิชานี้ในตาราง": "Colour of this subject in the timetable",
+  "เลือกสีวิชา": "Choose subject colour",
+  "กลับไปใช้สีที่ระบบตั้งให้": "Go back to the colour the system picked",
+  "สีอัตโนมัติ": "Automatic colour",
+  "สีประจำวิชา": "Subject colours",
+  "· คลิกที่วิชาเพื่อเปลี่ยนสี": "· click a subject to change its colour",
+  "สีของวิชา": "Colour of",
+  "ชมพูกุหลาบ": "Rose",
+  "ส้ม": "Orange",
+  "เหลืองอำพัน": "Amber",
+  "เขียวมะนาว": "Lime",
+  "เขียวมรกต": "Emerald",
+  "เขียวน้ำทะเล": "Teal",
+  "ฟ้าอมเขียว": "Cyan",
+  "ฟ้า": "Sky blue",
+  "คราม": "Indigo",
+  "ม่วง": "Violet",
+  "บานเย็น": "Fuchsia",
+  "เทา": "Grey",
 };
 
 export default en;

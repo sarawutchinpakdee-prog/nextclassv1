@@ -31,7 +31,10 @@ export interface VersionRef { run_id: number; version_id: number | null; version
 export interface TimetableData extends VersionRef {
   entries: Entry[]; total: number; filtered: boolean; days: string[]; periods: number[]; slots: Slot[]; options: Options;
   scope?: AccountScope | null;
+  /** subject_id -> palette key (lib/subjectColors.ts) */
+  subject_colors?: Record<string, string>;
 }
+export interface SubjectColors { colors: Record<string, string>; custom: string[]; palette: string[] }
 export interface RunSel { version_id?: number | null; run_id?: number | null }
 
 export interface FilterState {
@@ -113,4 +116,5 @@ export interface ShareCreate { scope_type: ShareLink["scope_type"]; scope_id: st
 export interface PublicData {
   link: { scope_type: ShareLink["scope_type"]; scope_id: string | null; scope_name: string | null; label: string | null; allow_export: boolean; expires_at: string | null };
   version_no: number | null; updated_at: string; entries: Entry[]; total: number; days: string[]; periods: number[]; slots: Slot[]; options: Options; read_only: true;
+  subject_colors?: Record<string, string>;
 }

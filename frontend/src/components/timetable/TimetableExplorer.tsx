@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDownUp, BookOpen, CalendarDays, CalendarRange, Clock3, DoorOpen, Download, FileSpreadsheet, FileText, GraduationCap,
-  Highlighter, List, Loader2, Lock, Printer, SlidersHorizontal, Sparkles, Users, X,
+  Highlighter, List, Loader2, Lock, Palette, Printer, RotateCcw, SlidersHorizontal, Sparkles, Users, X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "../../lib/meta";
@@ -11,6 +11,7 @@ import {
 } from "../../lib/timetable";
 import type { Entry, ExportFormat, ExportView, FilterState, Options, Slot } from "../../lib/types4";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { SUBJECT_PALETTE, subjectColor } from "../../lib/subjectColors";
 import { DAY_TH } from "../../lib/meta";
 import { Drawer, EmptyState, Modal, Segmented } from "../states";
 import { ActiveFilters, FilterBar, FilterPanel, SearchBox, filterDefs } from "./Filters";
@@ -18,7 +19,7 @@ import { ActiveFilters, FilterBar, FilterPanel, SearchBox, filterDefs } from "./
 type Layout = "week" | "day" | "list";
 type SortKey = "day" | "subject_name" | "class_name" | "teacher_name" | "room_name";
 
-export interface ExplorerData { entries: Entry[]; days: string[]; periods: number[]; slots: Slot[]; options: Options }
+export interface ExplorerData { entries: Entry[]; days: string[]; periods: number[]; slots: Slot[]; options: Options; subject_colors?: Record<string, string> }
 
 interface Props {
   data: ExplorerData;
@@ -29,6 +30,8 @@ interface Props {
   exportFormats?: ExportFormat[];
   onExport?: (fmt: ExportFormat, view: ExportView) => Promise<void>;
   toolbarExtra?: ReactNode;
+  /** Admin only: save a subject's colour (null = automatic colour). Returns the new subject -> colour map. */
+  onSubjectColor?: (subjectId: string, color: string | null) => Promise<Record<string, string>>;
 }
 
 const PERSP_ICON = { group: GraduationCap, teacher: Users, room: DoorOpen, subject: BookOpen };
@@ -38,8 +41,8 @@ const MODES: { value: HighlightMode; label: string }[] = [
 ];
 
 // ----------------------------------------------------------------------------- lesson chip (memoised: cheap re-render on highlight)
-const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, onPick, onOpen }: {
-  e: Entry; persp: Perspective; rel?: Relation; dim: boolean; compact?: boolean; onPick: (e: Entry) => void; onOpen: (e: Entry) => void;
+const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, color, onPick, onOpen }: {
+  e: Entry; persp: Perspective; rel?: Relation; dim: boolean; compact?: boolean; color: string; onPick: (e: Entry) => void; onOpen: (e: Entry) => void;
 }) {
   const primary = persp === "subject" ? e.subject_name : e.subject_name;
   return (
@@ -47,9 +50,9 @@ const LessonChip = memo(function LessonChip({ e, persp, rel, dim, compact, onPic
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.shiftKey) onOpen(e); }}
       aria-pressed={rel === "self"} title={`${e.subject_name} · ${e.class_name} · ${e.teacher_name} · ${e.room_name}`}
       className={cn("w-full rounded-xl border px-2 py-1.5 text-left transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-400",
-        rel ? RELATION_STYLE[rel].ring + " border-transparent" : "border-sage-100 bg-white/85 hover:border-sage-300 hover:shadow-glass",
+        rel ? RELATION_STYLE[rel].ring + " border-transparent" : `sc-card sc-${color} hover:shadow-glass`,
         dim && "opacity-25 saturate-0",
-        e.course_type === "practical" && !rel && "border-l-4 border-l-sage-400")}>
+        e.course_type === "practical" && !rel && "border-l-4 sc-bar")}>
       <div className={cn("truncate font-semibold text-ink-900", compact ? "text-[11px]" : "text-xs")}>{primary}</div>
       <div className={cn("truncate text-ink-500", compact ? "text-[10px]" : "text-[11px]")}>
         {persp === "subject" ? secondary(e, "subject") : secondary(e, persp)}
@@ -68,7 +71,7 @@ function useHighlight(entries: Entry[]) {
   return { sel, setSel, mode, setMode, rel, counts };
 }
 
-export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra }: Props) {
+export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
   const [persp, setPersp] = useState<Perspective>(lockedPerspective ?? "group");
@@ -80,6 +83,10 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportErr, setExportErr] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [colors, setColors] = useState<Record<string, string>>(data.subject_colors ?? {});
+  useEffect(() => { setColors(data.subject_colors ?? {}); }, [data.subject_colors]);
+  const colorOf = useCallback((id: string) => subjectColor(id, colors), [colors]);
+  const saveColor = useMemo(() => onSubjectColor && (async (id: string, c: string | null) => { setColors(await onSubjectColor(id, c)); }), [onSubjectColor]);
 
   const filtered = useMemo(() => applyFilters(data.entries, filters), [data.entries, filters]);
   const P = PERSPECTIVE[persp];
@@ -128,7 +135,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   }
 
   const chipProps = (e: Entry) => ({
-    e, persp, rel: hl.rel?.get(e.id), dim: !!hl.rel && !hl.rel.has(e.id), onPick: pick, onOpen: open,
+    e, persp, rel: hl.rel?.get(e.id), dim: !!hl.rel && !hl.rel.has(e.id), color: colorOf(e.subject_id), onPick: pick, onOpen: open,
   });
 
   // ----------------------------------------------------------------- render helpers
@@ -279,7 +286,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
                 className={cn("cursor-pointer border-b border-sage-50 transition", rel ? RELATION_STYLE[rel].ring.replace("ring-2", "") : "hover:bg-white/70", dim && "opacity-30")}>
                 <td className="px-3 py-2 font-semibold">{DAY_FULL_TH[e.day]} · {e.period}</td>
                 <td className="px-3 py-2 tabular-nums text-ink-500">{e.start_time}–{e.end_time}</td>
-                <td className="px-3 py-2"><div className="font-semibold text-ink-900">{e.subject_name}</div><div className="text-[11px] text-ink-400">{e.subject_id}</div></td>
+                <td className="px-3 py-2"><div className="flex items-center gap-1.5 font-semibold text-ink-900"><span className={cn("sc-dot h-2.5 w-2.5 shrink-0 rounded-full", `sc-${colorOf(e.subject_id)}`)} aria-hidden />{e.subject_name}</div><div className="text-[11px] text-ink-400">{e.subject_id}</div></td>
                 <td className="px-3 py-2">{e.class_name}</td>
                 <td className="px-3 py-2">{e.teacher_name}</td>
                 <td className="px-3 py-2">{e.room_name}</td>
@@ -380,6 +387,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
             action={nActive ? <button className="btn-ghost" onClick={() => onFilters({ groups: [], teachers: [], rooms: [], subjects: [], days: [], periods: [], course_types: [], q: "" })}>ล้างตัวกรองทั้งหมด</button> : undefined}
             className="border-0 bg-transparent shadow-none" />
         ) : layout === "week" ? weekGrid : layout === "day" ? dayGrid : list}
+        {!!shown.length && <SubjectLegend entries={shown} colorOf={colorOf} onSave={saveColor} />}
         <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2 text-[11px] text-ink-400 print:hidden">
           <span>แสดง {shown.length} จาก {data.entries.length} คาบ{nActive ? " (กรองอยู่)" : ""}</span>
           <span className="hidden sm:inline">คลิกเพื่อ Highlight ความสัมพันธ์ · ดับเบิลคลิกเพื่อดูรายละเอียด</span>
@@ -392,7 +400,8 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
       </Drawer>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? detail.subject_name : ""}>
-        {detail && <EntryDetail e={detail} all={data.entries} onFilter={(k, id) => { onFilters({ ...filters, [k]: [id] }); setDetail(null); }} canFilter={!lockedPerspective} />}
+        {detail && <EntryDetail e={detail} all={data.entries} onFilter={(k, id) => { onFilters({ ...filters, [k]: [id] }); setDetail(null); }} canFilter={!lockedPerspective}
+          color={colorOf(detail.subject_id)} onSaveColor={saveColor} />}
       </Modal>
 
       <Modal open={exportOpen} onClose={() => setExportOpen(false)} title="Export ตารางเรียน">
@@ -424,7 +433,10 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
   );
 }
 
-function EntryDetail({ e, all, onFilter, canFilter }: { e: Entry; all: Entry[]; onFilter: (k: keyof FilterState, id: string) => void; canFilter: boolean }) {
+function EntryDetail({ e, all, onFilter, canFilter, color, onSaveColor }: {
+  e: Entry; all: Entry[]; onFilter: (k: keyof FilterState, id: string) => void; canFilter: boolean; color: string;
+  onSaveColor?: (id: string, c: string | null) => Promise<void>;
+}) {
   const c = relationCounts(all, e);
   const rows: [string, ReactNode, keyof FilterState | null, string, number | null][] = [
     ["วิชา", <>{e.subject_name} <span className="text-ink-400">({e.subject_id})</span></>, "subjects", e.subject_id, c.subject],
@@ -449,7 +461,86 @@ function EntryDetail({ e, all, onFilter, canFilter }: { e: Entry; all: Entry[]; 
           </div>
         ))}
       </dl>
+      {onSaveColor && (
+        <div className="rounded-2xl border border-sage-100 bg-white/70 p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-500"><Palette size={13} /> สีของวิชานี้ในตาราง</div>
+          <ColorPicker value={color} onSave={(c) => onSaveColor(e.subject_id, c)} />
+        </div>
+      )}
       <p className="text-xs text-ink-400">ข้อมูลอ่านอย่างเดียว · มาจากตารางที่ผ่าน Independent Validation</p>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- subject colours
+function ColorPicker({ value, onSave }: { value: string; onSave: (c: string | null) => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function save(c: string | null) {
+    setBusy(c ?? "auto"); setErr(null);
+    try { await onSave(c); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  }
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="เลือกสีวิชา">
+        {SUBJECT_PALETTE.map((p) => (
+          <button key={p.key} type="button" role="radio" aria-checked={value === p.key} title={p.label} aria-label={p.label} disabled={!!busy}
+            onClick={() => save(p.key)}
+            className={cn("sc-swatch grid h-8 w-8 place-items-center rounded-full border-2 transition hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-400 disabled:opacity-60",
+              `sc-${p.key}`, value === p.key && "ring-2 ring-ink-700 ring-offset-2 ring-offset-white")}>
+            {busy === p.key ? <Loader2 size={13} className="animate-spin text-ink-700" /> : value === p.key ? <span className="sc-dot h-3 w-3 rounded-full" /> : null}
+          </button>
+        ))}
+        <button type="button" disabled={!!busy} onClick={() => save(null)} className="btn-ghost ml-1 px-2.5 py-1 text-xs" title="กลับไปใช้สีที่ระบบตั้งให้">
+          {busy === "auto" ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} สีอัตโนมัติ
+        </button>
+      </div>
+      {err && <p className="mt-2 text-xs text-rose-600">{err}</p>}
+    </div>
+  );
+}
+
+/** Colour key under the timetable: one swatch per subject on screen. Admins click a subject to change its colour. */
+function SubjectLegend({ entries, colorOf, onSave }: {
+  entries: Entry[]; colorOf: (id: string) => string; onSave?: (id: string, c: string | null) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const subjects = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of entries) m.set(e.subject_id, e.subject_name);
+    return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "th"));
+  }, [entries]);
+  useEffect(() => { if (editing && !subjects.some((s) => s.id === editing)) setEditing(null); }, [subjects, editing]);
+  const cur = subjects.find((s) => s.id === editing);
+  return (
+    <div className="mt-2 border-t border-sage-100 px-2 pt-2 print:border-0">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 text-[11px] font-semibold text-ink-500">
+        <Palette size={13} className="text-ink-400" /> สีประจำวิชา
+        {onSave && <span className="font-normal text-ink-400 print:hidden">· คลิกที่วิชาเพื่อเปลี่ยนสี</span>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {subjects.map((s) => {
+          const Tag = onSave ? "button" : "span";
+          return (
+            <Tag key={s.id} {...(onSave ? { type: "button" as const, onClick: () => setEditing((x) => (x === s.id ? null : s.id)), "aria-expanded": editing === s.id } : {})}
+              title={`${s.name} (${s.id})`}
+              className={cn("sc-card inline-flex max-w-[220px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold text-ink-800",
+                `sc-${colorOf(s.id)}`, onSave && "cursor-pointer transition hover:shadow-glass", editing === s.id && "ring-2 ring-ink-700")}>
+              <span className="sc-dot h-2.5 w-2.5 shrink-0 rounded-full" aria-hidden />
+              <span className="truncate">{s.name}</span>
+            </Tag>
+          );
+        })}
+      </div>
+      {onSave && cur && (
+        <div className="mt-2 rounded-2xl border border-sage-100 bg-white/80 p-3 print:hidden">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink-700">สีของวิชา {cur.name} <span className="font-normal text-ink-400">({cur.id})</span></span>
+            <button type="button" className="rounded-lg p-1 text-ink-400 hover:bg-sage-50 hover:text-ink-700" onClick={() => setEditing(null)} aria-label="ปิด"><X size={14} /></button>
+          </div>
+          <ColorPicker value={colorOf(cur.id)} onSave={(c) => onSave(cur.id, c)} />
+        </div>
+      )}
     </div>
   );
 }

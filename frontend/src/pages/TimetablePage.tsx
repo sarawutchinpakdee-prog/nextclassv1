@@ -25,6 +25,7 @@ export default function TimetablePage() {
   const onExport = useCallback(async (fmt: ExportFormat, view: ExportView) => {
     await api.exportFile(fmt, view, filters, { version_id: versionId });
   }, [filters, versionId]);
+  const onSubjectColor = useCallback(async (subjectId: string, color: string | null) => (await api.setSubjectColor(subjectId, color)).colors, []);
 
   return (
     <>
@@ -37,7 +38,8 @@ export default function TimetablePage() {
         <div className="mb-4 rounded-2xl border border-amber-100 bg-amber-50 px-4 py-2 text-sm text-amber-700">กำลังดู Snapshot ของเวอร์ชัน {data.version_no} (อ่านอย่างเดียว) — ไม่ใช่ตารางที่ใช้งานอยู่</div>
       )}
       {loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} /> : data && (
-        <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport} />
+        <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport}
+          onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} />
       )}
     </>
   );

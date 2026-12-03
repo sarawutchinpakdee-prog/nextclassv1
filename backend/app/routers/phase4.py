@@ -27,6 +27,7 @@ from ..database import get_db
 from ..exports import filename, to_csv, to_pdf, to_xlsx
 from ..proposals import ProposalError, _make_current, _revalidate, _sync_constraints, audit, current_run, current_version, diff_entries, run_entries
 from ..services import counts
+from ..subject_colors import PALETTE, color_map, set_color
 from ..timetable import (Filters, apply_filters, enrich, load_lookups, no_schedule, options, resolve_run, slot_list,
                          version_info)
 
@@ -188,7 +189,33 @@ def timetable(run_id: int | None = None, version_id: int | None = None, f: Filte
     all_entries, scope = personal_scope(user, db, enrich(run, lk))
     entries = apply_filters(all_entries, f)
     return {**version_info(v, run), "entries": entries, "total": len(all_entries), "filtered": f.active,
-            "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": options(all_entries), "scope": scope}
+            "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": options(all_entries), "scope": scope,
+            "subject_colors": color_map(db)["colors"]}
+
+
+# ------------------------------------------------------------------------------------------- subject colours
+class SubjectColorUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: str | None = Field(None, description="palette key; null = back to the automatic colour")
+
+
+@router.get("/subject-colors")
+def subject_colors(db: Session = Depends(get_db), user: User = Depends(current_account)) -> dict[str, Any]:
+    return color_map(db)
+
+
+@router.put("/subject-colors/{subject_id}")
+def update_subject_color(subject_id: str, req: SubjectColorUpdate, db: Session = Depends(get_db),
+                         user: User = Depends(require_admin)) -> dict[str, Any]:
+    if req.color is not None and req.color not in PALETTE:
+        raise HTTPException(422, {"code": "bad_color", "message": f"สี '{req.color}' ไม่อยู่ในชุดสีที่เลือกได้"})
+    known = db.get(models.Subject, subject_id) is not None or db.get(models.SubjectColor, subject_id) is not None
+    if not known:
+        raise HTTPException(404, {"code": "not_found", "message": f"ไม่พบวิชา {subject_id}"})
+    set_color(db, subject_id, req.color, user.name)
+    audit(db, user, "subject.color", entity_type="subject", entity_id=subject_id, details={"color": req.color}, commit=False)
+    db.commit()
+    return color_map(db)
 
 
 @router.get("/analytics")
@@ -480,7 +507,7 @@ def public_view(token: str, f: Filters = Depends(filter_params), db: Session = D
     return {"link": {k: info[k] for k in ("scope_type", "scope_id", "scope_name", "label", "allow_export", "expires_at")},
             "version_no": v.version_no if v else None, "updated_at": (v.created_at if v else run.created_at),
             "entries": apply_filters(scoped, f), "total": len(scoped), "days": lk.days, "periods": lk.periods,
-            "slots": slot_list(lk), "options": options(scoped), "read_only": True}
+            "slots": slot_list(lk), "options": options(scoped), "read_only": True, "subject_colors": color_map(db)["colors"]}
 
 
 @router.get("/public/{token}/export/{fmt}")

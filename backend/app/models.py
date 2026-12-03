@@ -294,3 +294,15 @@ class UserAccount(Base):
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+# ---------------------------------------------------------------- Subject colours (timetable)
+class SubjectColor(Base):
+    """Colour an Admin picked for a subject in the timetable. Kept in its own table, keyed by subject code and
+    without a foreign key, so re-importing subjects.csv keeps the chosen colours. Subjects with no row get an
+    automatic colour (see app/subject_colors.py)."""
+    __tablename__ = "subject_colors"
+    subject_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    color: Mapped[str] = mapped_column(String(20))
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

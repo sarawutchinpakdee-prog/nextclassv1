@@ -180,6 +180,39 @@ html[lang="en"] .nav-en-hint { display: none; }
 .dark input, .dark select, .dark textarea { color-scheme: dark; }
 .dark img[src="/logo.svg"] { background: #fff; }
 
+/* Subject colours in the timetable (palette keys from lib/subjectColors.ts). Text keeps the ink-* colours,
+   which already swap in dark mode; only the tint, border and accent change per subject. */
+.sc-rose { --sc-bg: 255 228 230; --sc-bd: 253 164 175; --sc-ac: 244 63 94; }
+.sc-orange { --sc-bg: 255 237 213; --sc-bd: 253 186 116; --sc-ac: 249 115 22; }
+.sc-amber { --sc-bg: 254 243 199; --sc-bd: 252 211 77; --sc-ac: 217 119 6; }
+.sc-lime { --sc-bg: 236 252 203; --sc-bd: 190 242 100; --sc-ac: 101 163 13; }
+.sc-emerald { --sc-bg: 209 250 229; --sc-bd: 110 231 183; --sc-ac: 16 185 129; }
+.sc-teal { --sc-bg: 204 251 241; --sc-bd: 94 234 212; --sc-ac: 20 184 166; }
+.sc-cyan { --sc-bg: 207 250 254; --sc-bd: 103 232 249; --sc-ac: 6 182 212; }
+.sc-sky { --sc-bg: 224 242 254; --sc-bd: 125 211 252; --sc-ac: 14 165 233; }
+.sc-indigo { --sc-bg: 224 231 255; --sc-bd: 165 180 252; --sc-ac: 99 102 241; }
+.sc-violet { --sc-bg: 237 233 254; --sc-bd: 196 181 253; --sc-ac: 139 92 246; }
+.sc-fuchsia { --sc-bg: 250 232 255; --sc-bd: 240 171 252; --sc-ac: 217 70 239; }
+.sc-stone { --sc-bg: 231 229 228; --sc-bd: 168 162 158; --sc-ac: 120 113 108; }
+.dark .sc-rose { --sc-bg: 76 25 40; --sc-bd: 159 18 57; --sc-ac: 251 113 133; }
+.dark .sc-orange { --sc-bg: 72 35 15; --sc-bd: 154 52 18; --sc-ac: 251 146 60; }
+.dark .sc-amber { --sc-bg: 66 45 12; --sc-bd: 146 64 14; --sc-ac: 251 191 36; }
+.dark .sc-lime { --sc-bg: 40 55 15; --sc-bd: 63 98 18; --sc-ac: 163 230 53; }
+.dark .sc-emerald { --sc-bg: 15 55 42; --sc-bd: 6 95 70; --sc-ac: 52 211 153; }
+.dark .sc-teal { --sc-bg: 15 52 52; --sc-bd: 17 94 89; --sc-ac: 45 212 191; }
+.dark .sc-cyan { --sc-bg: 14 50 62; --sc-bd: 21 94 117; --sc-ac: 34 211 238; }
+.dark .sc-sky { --sc-bg: 15 45 70; --sc-bd: 7 89 133; --sc-ac: 56 189 248; }
+.dark .sc-indigo { --sc-bg: 35 35 82; --sc-bd: 55 48 163; --sc-ac: 129 140 248; }
+.dark .sc-violet { --sc-bg: 48 30 85; --sc-bd: 91 33 182; --sc-ac: 167 139 250; }
+.dark .sc-fuchsia { --sc-bg: 65 22 72; --sc-bd: 134 25 143; --sc-ac: 232 121 249; }
+.dark .sc-stone { --sc-bg: 45 42 40; --sc-bd: 87 83 78; --sc-ac: 168 162 158; }
+.sc-card { background-color: rgb(var(--sc-bg)); border-color: rgb(var(--sc-bd)); }
+.sc-card:hover { border-color: rgb(var(--sc-ac)); }
+.sc-bar { border-left-color: rgb(var(--sc-ac)) !important; }
+.sc-dot { background-color: rgb(var(--sc-ac)); }
+.sc-swatch { background-color: rgb(var(--sc-bg)); border-color: rgb(var(--sc-ac)); }
+@media print { .sc-card { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
 /* Phase 4: print-friendly timetable */
 @media print {
   @page { size: A4 landscape; margin: 10mm; }

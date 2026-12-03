@@ -1,7 +1,7 @@
 import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
-  ShareCreate, ShareLink, TimetableData, VersionDetail,
+  ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -130,6 +130,9 @@ export const api = {
   // ---- Phase 4
   overview: () => request<Overview>("/overview"),
   timetable: (sel: RunSel = {}) => request<TimetableData>(`/timetable${selQS(sel)}`),
+  subjectColors: () => request<SubjectColors>("/subject-colors"),
+  setSubjectColor: (subjectId: string, color: string | null) =>
+    request<SubjectColors>(`/subject-colors/${encodeURIComponent(subjectId)}`, json({ color }, "PUT")),
   analytics: (sel: RunSel = {}) => request<AnalyticsData>(`/analytics${selQS(sel)}`),
   historyList: () => request<HistoryData>("/history"),
   historyDetail: (id: number) => request<VersionDetail>(`/history/${id}`),
