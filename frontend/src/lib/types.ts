@@ -192,3 +192,13 @@ export interface VersionInfo { id: number; version_no: number; run_id: number; c
 export interface DynamicConstraintRow { id: string; type: string; description: string | null; hard: boolean; source: string; created_by: string | null; valid: boolean }
 export interface Grid { [slot: string]: { subject_id: string; room_id: string; teacher_id: string } }
 export interface ProposalEntries { before: Record<string, Grid>; after: Record<string, Grid> }
+
+/** POST /import/autofix — repaired files, every change made, and the errors left for a person (with the reason). */
+export interface AutoFix { dataset: string; filename: string; row: number | null; column: string | null; before: string; after: string; reason: string }
+export interface AutofixResult {
+  fixes: AutoFix[];
+  before: ValidationReport["summary"];
+  report: ValidationReport;
+  manual: (Issue & { reason: string })[];
+  files: { filename: string; content: string }[];
+}

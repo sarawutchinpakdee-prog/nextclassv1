@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Download, FileSpreadsheet, FileWarning, FlaskConical, Loader2, ShieldCheck, Trash2, UploadCloud, X } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, FileWarning, FlaskConical, Loader2, ShieldCheck, Trash2, UploadCloud, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import AutofixPanel from "../components/AutofixPanel";
 import ReportView from "../components/ReportView";
 import { Card, CardHeader, ErrorBox, PageHeader, Spinner, Toast } from "../components/ui";
 import { api } from "../lib/api";
 import { DATASET_META, cn } from "../lib/meta";
-import type { DatasetInfo, ValidationReport } from "../lib/types";
+import type { AutofixResult, DatasetInfo, ValidationReport } from "../lib/types";
 import { useAsync } from "../lib/useAsync";
 
 // Phase 5: flexible recognition — same rules as the backend (app/csv_specs.py). Order matters.
@@ -114,8 +115,9 @@ export default function ImportPage() {
   const specs = useAsync(() => api.datasets(), []);
   const [files, setFiles] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
-  const [busy, setBusy] = useState<"validate" | "import" | "demo" | null>(null);
+  const [busy, setBusy] = useState<"validate" | "import" | "demo" | "fix" | null>(null);
   const [report, setReport] = useState<ValidationReport | null>(null);
+  const [fixed, setFixed] = useState<AutofixResult | null>(null);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -177,6 +179,7 @@ export default function ImportPage() {
       return [...prev.filter((f) => !names.has(f.name.toLowerCase())), ...incoming];
     });
     setReport(null);
+    setFixed(null);
   }
 
   async function onDrop(dt: DataTransfer) {
@@ -215,12 +218,33 @@ export default function ImportPage() {
     }
   }
 
+  /** Repair what is clear, then put the repaired files in place of the selected ones (nothing is saved yet). */
+  async function autofix() {
+    setBusy("fix");
+    try {
+      const r = await api.autofixFiles(uploadSet());
+      const next = r.files.map((x) => new File([x.content], x.filename, { type: "text/csv" }));
+      setTypes(new Map());
+      setFiles(next);
+      setReport(r.report);
+      setFixed(r);
+      setToast({ kind: r.report.ok ? "success" : "error",
+        message: `แก้อัตโนมัติ ${r.fixes.length} จุด · ข้อผิดพลาด ${r.before.errors} → ${r.report.summary.errors}`
+          + (r.report.ok ? " — พร้อมนำเข้า" : " — ที่เหลือต้องแก้เอง") });
+    } catch (e) {
+      setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function loadDemo(variant: "clean" | "with_errors") {
     if (!specs.data) return;
     setBusy("demo");
     try {
       const fs = await Promise.all(specs.data.map((s) => api.sampleFile(variant, s.key, s.filename)));
       setFiles(fs);
+      setFixed(null);
       setReport(await api.validateFiles(fs));
     } catch (e) {
       setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
@@ -264,7 +288,7 @@ export default function ImportPage() {
               {busy === "import" ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />} นำเข้า
             </button>
             {files.length > 0 && (
-              <button className="btn-danger" onClick={() => { setFiles([]); setReport(null); }} disabled={!!busy} aria-label="ล้างไฟล์"><Trash2 size={16} /></button>
+              <button className="btn-danger" onClick={() => { setFiles([]); setReport(null); setFixed(null); }} disabled={!!busy} aria-label="ล้างไฟล์"><Trash2 size={16} /></button>
             )}
           </div>
           {files.length > 0 && (
@@ -357,6 +381,18 @@ export default function ImportPage() {
       <AnimatePresence>
         {busy === "demo" && <div className="mt-4"><Spinner label="กำลังโหลดไฟล์ตัวอย่างและตรวจสอบ..." /></div>}
       </AnimatePresence>
+      {report && !report.ok && files.length > 0 && (
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm text-amber-900">
+            <div className="font-bold">{`พบข้อผิดพลาด ${report.summary.errors} รายการ`}</div>
+            <div className="text-xs">ให้ระบบแก้สิ่งที่แก้ได้แน่ชัดให้อัตโนมัติ (คำสะกดผิด รหัสตัวพิมพ์ไม่ตรง ตัวเลขเป็นคำ รูปแบบเวลา/วัน แถวซ้ำ ฯลฯ) — แสดงทุกจุดที่แก้ให้ตรวจก่อนนำเข้า</div>
+          </div>
+          <button className="btn-primary shrink-0" onClick={autofix} disabled={!!busy || byKey.pending}>
+            {busy === "fix" ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} แก้ไขข้อผิดพลาดอัตโนมัติ
+          </button>
+        </div>
+      )}
+      {fixed && <div className="mt-4"><AutofixPanel result={fixed} /></div>}
       {report && <div className="mt-4"><ReportView report={report} key={JSON.stringify(report.summary)} /></div>}
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

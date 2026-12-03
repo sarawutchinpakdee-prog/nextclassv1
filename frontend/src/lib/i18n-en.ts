@@ -1015,6 +1015,26 @@ const en: Record<string, string> = {
   "วันเสาร์": "Saturday",
   "วันอาทิตย์": "Sunday",
   "เลือก{0}ด้านบนเพื่อดูแบบใบตารางเรียน": "Pick one {0} above to see it as a timetable sheet",
+  "วัน{0}": "{0}",
+  // CSV auto-fix (ImportPage / AutofixPanel)
+  "แก้ไขข้อผิดพลาดอัตโนมัติ": "Fix errors automatically",
+  "แก้ {0} จุด · ข้อผิดพลาด {1} → {2} · ไฟล์ที่เลือกถูกแทนด้วยไฟล์ที่แก้แล้ว (ยังไม่บันทึกจนกว่าจะกด “นำเข้า”)":
+    "{0} fixes · errors {1} → {2} · The selected files were replaced by the fixed ones (nothing is saved until “Import”)",
+  "ชุดข้อมูล": "Dataset",
+  "เดิม → ใหม่": "Before → after",
+  "เหตุผล": "Reason",
+  "(ว่าง)": "(empty)",
+  "ไม่พบข้อผิดพลาดที่แก้อัตโนมัติได้อย่างแน่ชัด": "No error could be fixed automatically with certainty",
+  "ไม่มีข้อผิดพลาดเหลือแล้ว — ตรวจรายการด้านบน แล้วกด “นำเข้า” ได้เลย": "No errors left — review the changes above, then press “Import”",
+  "ต้องแก้เอง {0} รายการ": "{0} to fix by hand",
+  "· บรรทัด {0}": "· line {0}",
+  "ดาวน์โหลดไฟล์ที่แก้แล้ว (UTF-8):": "Download the fixed files (UTF-8):",
+  "แก้อัตโนมัติ {0} จุด · ข้อผิดพลาด {1} → {2}": "Fixed {0} automatically · errors {1} → {2}",
+  "— พร้อมนำเข้า": "— ready to import",
+  "— ที่เหลือต้องแก้เอง": "— the rest must be fixed by hand",
+  "พบข้อผิดพลาด {0} รายการ": "{0} errors found",
+  "ให้ระบบแก้สิ่งที่แก้ได้แน่ชัดให้อัตโนมัติ (คำสะกดผิด รหัสตัวพิมพ์ไม่ตรง ตัวเลขเป็นคำ รูปแบบเวลา/วัน แถวซ้ำ ฯลฯ) — แสดงทุกจุดที่แก้ให้ตรวจก่อนนำเข้า":
+    "Let the system fix what has a clear answer (typos, id letter case, numbers in words, time/day formats, duplicate rows …) — every change is listed for review before import",
   // break times asked before generating (GenerateDialog)
   "ก่อนสร้างตาราง: ตั้งเวลาพัก": "Before generating: set break times",
   "กำลังโหลดคาบเวลา…": "Loading periods…",

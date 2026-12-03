@@ -48,6 +48,15 @@ async def validate_files(files: list[UploadFile] = File(...), db: Session = Depe
     return report.to_dict()
 
 
+@router.post("/import/autofix", dependencies=_any_role)
+async def autofix_files(files: list[UploadFile] = File(...), db: Session = Depends(get_db)):
+    """Dry run: repair what is clear in the uploaded CSVs (typos, id case, number words, time/day formats, exact
+    duplicate rows ...), validate again and return the repaired files with a list of every change. Nothing is saved."""
+    from ..autofix import autofix
+
+    return autofix(db, await _read(files))
+
+
 @router.post("/import/commit", response_model=ImportResult, dependencies=_admin)
 async def import_files(files: list[UploadFile] = File(...), db: Session = Depends(get_db)):
     """Validate and save. Nothing is written if any error is found (all-or-nothing)."""

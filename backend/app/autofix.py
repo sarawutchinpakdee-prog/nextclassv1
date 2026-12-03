@@ -1,0 +1,366 @@
+"""Automatic repair of uploaded CSV files after the Smart Data Validator has checked them.
+
+Only fixes whose right answer is clear are applied; everything else stays an error for a person to fix:
+
+* enum typos with a close match           sciense_lab -> science_lab
+* ids that differ only by case / spacing / zero padding (foreign keys and constraint targets)   t001 -> T001
+* numbers written as words or with units   สี่สิบ -> 40, five -> 5, 3 คาบ -> 3
+* times and days in other formats           8.30 น. -> 08:30, 0830 -> 08:30, วันจันทร์ -> MON
+* a period whose end is not after its start: the times of the same period on the other days
+* rows that repeat an earlier row exactly (duplicate key / duplicate combination)
+* leading = + - @ (spreadsheet formulas) and control characters in text
+* misspelled column headers that the validator already matched are written with the template name
+
+Guesses are never made: an id that only looks similar (T030 vs T013), a value out of range, a teacher over the
+weekly limit or a missing value are left alone. The files are repaired as text and validated again; nothing is
+saved to the database here.
+"""
+from __future__ import annotations
+
+import csv
+import difflib
+import io
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from .csv_specs import DAY_ALIASES, DAYS, SPECS, TARGET_DATASET, detect_dataset
+from .validator import THAI_DIGITS, DatasetInput, Report, map_headers, parse_csv
+
+MAX_PASSES = 3
+
+
+@dataclass
+class Fix:
+    dataset: str
+    filename: str
+    row: int | None
+    column: str | None
+    before: str
+    after: str
+    reason: str
+
+
+# ------------------------------------------------------------------------------------------- value repair
+_TH_NUM = {"ศูนย์": 0, "หนึ่ง": 1, "เอ็ด": 1, "สอง": 2, "ยี่": 2, "สาม": 3, "สี่": 4, "ห้า": 5, "หก": 6, "เจ็ด": 7,
+           "แปด": 8, "เก้า": 9, "สิบ": 10, "ร้อย": 100}
+_EN_NUM = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                      "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_EN_NUM.update({"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60})
+
+
+def _thai_words(s: str) -> int | None:
+    """สี่สิบ -> 40, ยี่สิบเอ็ด -> 21, ร้อยยี่สิบ -> 120."""
+    s = s.replace(" ", "")
+    if not s:
+        return None
+    total, cur, i = 0, None, 0
+    words = sorted(_TH_NUM, key=len, reverse=True)
+    while i < len(s):
+        w = next((w for w in words if s.startswith(w, i)), None)
+        if w is None:
+            return None
+        n = _TH_NUM[w]
+        if n in (10, 100):
+            total += (1 if cur is None else cur) * n
+            cur = None
+        else:
+            if cur is not None:
+                return None
+            cur = n
+        i += len(w)
+    return total + (cur or 0)
+
+
+def _english_words(s: str) -> int | None:
+    """five -> 5, forty-five -> 45."""
+    parts = [p for p in re.split(r"[\s\-]+", s.lower()) if p and p != "and"]
+    if not parts or any(p not in _EN_NUM for p in parts):
+        return None
+    if len(parts) == 1:
+        return _EN_NUM[parts[0]]
+    if len(parts) == 2 and _EN_NUM[parts[0]] >= 20 and _EN_NUM[parts[1]] < 10:
+        return _EN_NUM[parts[0]] + _EN_NUM[parts[1]]
+    return None
+
+
+def number_from_text(v: str) -> int | None:
+    s = v.strip().translate(THAI_DIGITS)
+    nums = re.findall(r"\d+", s.replace(",", ""))
+    if len(nums) == 1 and re.fullmatch(r"[^\d]*\d+(?:\.0+)?[^\d]*", s.replace(",", "")):
+        return int(nums[0])          # "3 คาบ", "40 คน"
+    if nums:
+        return None                  # several numbers: which one is meant is unclear
+    word = re.sub(r"(คาบ|คน|ที่นั่ง|ชั่วโมง|ชม\.?|periods?|people|seats?)$", "", s.strip(), flags=re.I).strip()
+    return _thai_words(word) if not word.isascii() else _english_words(word)
+
+
+def time_from_text(v: str) -> str | None:
+    s = v.strip().translate(THAI_DIGITS).lower()
+    s = re.sub(r"\s*(น\.?|นาฬิกา|hrs?\.?|h)$", "", s).strip()
+    m = (re.fullmatch(r"(\d{1,2})\s*[:.;,\-\s]\s*(\d{2})", s) or re.fullmatch(r"(\d{1,2})(\d{2})", s)
+         or re.fullmatch(r"(\d{1,2})()", s))
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    return f"{h:02d}:{mi:02d}" if h <= 23 and mi <= 59 else None
+
+
+def day_from_text(v: str) -> str | None:
+    s = v.strip().rstrip(".").strip()
+    s = re.sub(r"^วัน", "", s).strip()
+    for k in (s, s.upper(), s + "."):
+        if k in DAY_ALIASES:
+            return DAY_ALIASES[k]
+    if s.isascii() and len(s) >= 3 and s[:3].upper() in DAYS:
+        return s[:3].upper()
+    thai = [k for k in DAY_ALIASES if not k.isascii() and len(k) > 2]
+    m = difflib.get_close_matches(s, thai, n=1, cutoff=0.75)
+    return DAY_ALIASES[m[0]] if m else None
+
+
+def _id_key(v: str) -> str:
+    """Compare ids ignoring case, spaces, dashes / underscores and leading zeros of numbers: t-01 == T001."""
+    s = re.sub(r"[\s\-_]+", "", str(v).upper())
+    return re.sub(r"\d+", lambda m: str(int(m.group())), s)
+
+
+def same_id(v: str, pool: set[str]) -> str | None:
+    """The one id in `pool` that is `v` written differently, or None if there is none or more than one."""
+    k = _id_key(v)
+    hits = [p for p in pool if _id_key(p) == k]
+    return hits[0] if len(hits) == 1 else None
+
+
+_QUOTED = re.compile(r"'([^']+)'")
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+# ------------------------------------------------------------------------------------------- one file as a table
+class Table:
+    def __init__(self, filename: str, key: str, data: bytes) -> None:
+        self.filename, self.key = filename, key
+        self.inp: DatasetInput | None = parse_csv(key, data, filename, Report())
+        self.mapping = map_headers(SPECS[key], self.inp, Report()) if self.inp else {}
+        self.by_line = {ln: i for i, ln in enumerate(self.inp.line_numbers)} if self.inp else {}
+        self.drop: set[int] = set()
+
+    def row(self, line: int | None) -> dict[str, str] | None:
+        if self.inp is None or line is None or line not in self.by_line:
+            return None
+        return self.inp.rows[self.by_line[line]]
+
+    def header(self, column: str | None) -> str | None:
+        return self.mapping.get(column) if column else None
+
+    def to_bytes(self) -> tuple[bytes, list[tuple[str, str]]]:
+        """Rewritten CSV (UTF-8, comma, template header names). Returns the bytes and the renamed headers."""
+        assert self.inp is not None
+        rev = {h: c for c, h in self.mapping.items()}
+        headers = [h for h in self.inp.headers if h]
+        out_headers = [rev.get(h, h) for h in headers]
+        renamed = [(h, o) for h, o in zip(headers, out_headers) if h != o]
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\n")
+        w.writerow(out_headers)
+        for i, r in enumerate(self.inp.rows):
+            if i not in self.drop:
+                w.writerow([r.get(h, "") for h in headers])
+        return ("﻿" + buf.getvalue()).encode("utf-8"), renamed
+
+
+# ------------------------------------------------------------------------------------------- fixes for one pass
+def _fix_issue(i: Any, t: Table, report: Report, put) -> None:
+    """Apply the fix for one validator issue to table `t` (if its answer is clear)."""
+    spec = SPECS[t.key]
+    r = t.row(i.row)
+    h = t.header(i.column)
+    cur = (r.get(h) or "") if (r is not None and h) else ""
+    code = i.code
+
+    if code.startswith("invalid_") and r is not None and h:
+        col = spec.column(i.column)
+        if "อักขระควบคุม" in i.message:
+            put(r, h, cur, _CTRL.sub("", cur), "ลบอักขระควบคุมที่มองไม่เห็น")
+        elif "ห้ามขึ้นต้น" in i.message:
+            put(r, h, cur, cur.strip().lstrip("=+-@ ").strip(), "ตัดเครื่องหมาย = + - @ หน้าข้อความ (ป้องกันสูตร Excel)")
+        elif col is None or "ค่าต้อง" in i.message and col.type == "int":
+            return                                    # out of range: the right value is not known
+        elif col.type == "enum" and i.suggestion and (m := _QUOTED.search(i.suggestion)):
+            put(r, h, cur, m.group(1), "แก้คำสะกดผิดเป็นค่าที่ใกล้เคียง")
+        elif col.type == "int":
+            n = number_from_text(cur)
+            if n is not None and (col.min is None or n >= col.min) and (col.max is None or n <= col.max):
+                put(r, h, cur, str(n), "แปลงเป็นตัวเลข")
+        elif col.type == "time" and (v := time_from_text(cur)):
+            put(r, h, cur, v, "ปรับรูปแบบเวลาเป็น HH:MM")
+        elif col.type == "day" and (v := day_from_text(cur)):
+            put(r, h, cur, v, "ปรับชื่อวันเป็นรหัสวัน")
+        return
+
+    if code == "constraint_value" and r is not None and h:
+        n = number_from_text(cur)
+        if n is not None:
+            put(r, h, cur, str(n), "แปลงเป็นตัวเลข")
+        return
+
+    if code in ("fk_missing", "constraint_target") and r is not None and h:
+        if code == "constraint_target":
+            ref = TARGET_DATASET.get((r.get(t.header("target_type")) or "").strip().lower())
+        else:
+            col = spec.column(i.column)
+            ref = col.fk[0] if col and col.fk else ("teachers" if i.column == "alt_teacher_ids" else None)
+        res = report.datasets.get(ref) if ref else None
+        if res is None:
+            return
+        pool = {str(x[SPECS[ref].primary_key]) for x in res.clean_rows if x.get(SPECS[ref].primary_key) is not None}
+        bad = i.value or ""
+        good = same_id(bad, pool)
+        if good is None:
+            return
+        if i.column == "alt_teacher_ids":   # one id inside a list
+            new = re.sub(rf"(?<![\w-]){re.escape(bad)}(?![\w-])", good, cur)
+        else:
+            new = good
+        put(r, h, cur, new, f"รหัสเดียวกันแต่เขียนต่างกัน (ตัวพิมพ์/ช่องว่าง/เลขศูนย์นำหน้า) ตรงกับ {good} ใน {SPECS[ref].filename}")
+        return
+
+    if code in ("duplicate_key", "duplicate_combination") and r is not None:
+        m = re.search(r"บรรทัด (\d+)", i.message)
+        first = t.row(int(m.group(1))) if m else None
+        norm = lambda x: {k: (v or "").strip() for k, v in x.items()}  # noqa: E731
+        if first is not None and norm(first) == norm(r):
+            t.drop.add(t.by_line[i.row])
+            put(None, None, f"บรรทัด {i.row}", "(ลบ)", f"แถวซ้ำกับบรรทัด {m.group(1)} ทุกช่อง")
+        return
+
+    if code == "slot_time_order" and r is not None:
+        hs, he, hp, hd = t.header("start_time"), t.header("end_time"), t.header("period"), t.header("day")
+        res = report.datasets.get("timeslots")
+        if not (hs and he and hp and res):
+            return
+        try:
+            period = int((r.get(hp) or "").strip().translate(THAI_DIGITS))
+        except ValueError:
+            return
+        day = (r.get(hd) or "").strip() if hd else ""
+        times = Counter((x["start_time"], x["end_time"]) for x in res.clean_rows
+                        if x.get("period") == period and x.get("start_time") and x.get("end_time")
+                        and x["start_time"] < x["end_time"] and x.get("day") != DAY_ALIASES.get(day.upper(), day))
+        if not times:
+            return
+        (s, e), n = times.most_common(1)[0]
+        if n * 2 <= sum(times.values()):
+            return                                    # the other days do not agree on one time
+        before = f"{(r.get(hs) or '').strip()}–{(r.get(he) or '').strip()}"
+        r[hs], r[he] = s, e
+        put(None, None, before, f"{s}–{e}", f"ใช้เวลาของคาบ {period} จากวันอื่น")
+
+
+def _one_pass(report: Report, tables: dict[str, Table]) -> list[Fix]:
+    fixes: list[Fix] = []
+    seen: set[tuple] = set()
+    for i in report.issues:
+        if i.severity != "error" or i.dataset not in tables:
+            continue
+        t = tables[i.dataset]
+
+        def put(r, h, before, after, reason, i=i, t=t):
+            if r is not None:
+                if before == after:
+                    return
+                r[h] = after
+            key = (t.key, i.row, i.column, before)
+            if key in seen:
+                return
+            seen.add(key)
+            fixes.append(Fix(t.key, t.filename, i.row, i.column, before, after, reason))
+
+        _fix_issue(i, t, report, put)
+    return fixes
+
+
+# why an error that is left over was not repaired (shown next to it, so the user knows what to decide)
+MANUAL_REASON = {
+    "duplicate_key": "รหัสซ้ำแต่ข้อมูลในแถวไม่เหมือนกัน — เลือกเองว่าจะเก็บแถวไหน หรือเปลี่ยนรหัสให้ไม่ซ้ำ",
+    "duplicate_combination": "ข้อมูลซ้ำแต่แถวไม่เหมือนกันทุกช่อง — เลือกเองว่าจะเก็บแถวไหน",
+    "fk_missing": "ไม่พบรหัสนี้ และไม่มีรหัสที่ตรงกันแน่ชัด (รหัสที่คล้ายกันอาจเป็นคนละคน/คนละรายการ) — แก้รหัสหรือเพิ่มข้อมูลที่อ้างถึง",
+    "constraint_target": "ไม่พบเป้าหมายของเงื่อนไข — แก้รหัส หรือลบเงื่อนไขนี้",
+    "constraint_day": "ต้องเลือกวันเองว่าเงื่อนไขนี้ใช้กับวันไหน",
+    "constraint_value": "ไม่รู้ค่าตัวเลขที่ต้องการ — กรอกจำนวนคาบสูงสุดเอง",
+    "required": "ช่องที่จำเป็นว่างอยู่ — ระบบไม่รู้ค่าที่ถูกต้อง",
+    "missing_column": "ไม่มีคอลัมน์ที่จำเป็น — เพิ่มคอลัมน์ตาม Template",
+    "teacher_overload": "ต้องตัดสินใจเรื่องภาระสอน: ลดคาบ ย้ายวิชาให้ครูท่านอื่น หรือเพิ่มภาระสูงสุด",
+    "teacher_exceeds_slots": "ต้องตัดสินใจเรื่องภาระสอนหรือเพิ่มคาบเวลา",
+    "class_overload": "ต้องลดจำนวนคาบของกลุ่ม หรือเพิ่มคาบเวลา",
+    "room_type_missing": "ต้องเพิ่มห้องประเภทนี้ หรือเปลี่ยนประเภทห้องของวิชา",
+    "room_capacity": "ต้องเพิ่มห้องหรือคาบเวลา",
+    "teacher_no_room": "ครูว่างไม่พอ — ลดเวลาที่ไม่ว่างหรือลดคาบสอน",
+    "practice_exceeds_periods": "ไม่รู้ว่าค่าไหนถูก — แก้คาบปฏิบัติหรือคาบ/สัปดาห์เอง",
+    "slot_time_order": "เวลาคาบนี้ไม่มีวันอื่นให้เทียบ — แก้เวลาเริ่ม/สิ้นสุดเอง",
+    "slot_overlap": "คาบเวลาซ้อนกัน — แก้เวลาเอง",
+    "slot_duplicate_period": "คาบเดียวกันมี 2 แถวที่ข้อมูลต่างกัน — ลบแถวที่ไม่ใช้",
+}
+
+
+def _manual(issue: dict[str, Any]) -> str:
+    code = issue["code"]
+    if code.startswith("invalid_"):
+        return ("ค่าเกินช่วงที่อนุญาต ระบบไม่รู้ค่าที่ถูกต้อง — แก้เอง" if "ค่าต้อง" in issue["message"]
+                else "อ่านค่าไม่ออกแน่ชัด — แก้ให้ตรงรูปแบบใน Template")
+    return MANUAL_REASON.get(code, "ต้องตรวจและแก้ไขเอง")
+
+
+# ------------------------------------------------------------------------------------------- entry point
+def autofix(db: Session, files: list[tuple[str, bytes]]) -> dict[str, Any]:
+    """Validate, repair what is clear, validate again. Returns the repaired files, the fixes and both reports."""
+    from .dataset_adapter import adapt
+    from .services import validate_uploads
+
+    adapted = adapt(files)
+    current = list(adapted.files) if adapted is not None else list(files)
+    before, _ = validate_uploads(db, files)
+    fixes: list[Fix] = []
+    renamed: dict[str, list[tuple[str, str]]] = {}
+    # a fix can uncover the next error (e.g. a repaired id lets a duplicate show), so repeat a few times
+    for _pass in range(MAX_PASSES):
+        report, _uploaded = validate_uploads(db, current)
+        tables: dict[str, Table] = {}
+        for name, data in current:
+            key = detect_dataset(name, data)
+            if key and key not in tables:
+                t = Table(name, key, data)
+                if t.inp is not None:
+                    tables[key] = t
+        got = _one_pass(report, tables)
+        # every file is rewritten at least once: UTF-8, comma separated, template header names
+        out = []
+        for name, data in current:
+            t = next((x for x in tables.values() if x.filename == name), None)
+            if t is None:
+                out.append((name, data))
+                continue
+            new, ren = t.to_bytes()
+            if ren:
+                renamed[name] = ren
+            out.append((name, new))
+        current = out
+        fixes += got
+        if not got:
+            break
+    for name, ren in renamed.items():
+        key = detect_dataset(name, dict(current)[name]) or name
+        for old, new in ren:
+            fixes.append(Fix(key, name, 1, new, old, new, "เปลี่ยนชื่อหัวคอลัมน์ให้ตรงกับ Template"))
+    after, _ = validate_uploads(db, current)
+    rep = after.to_dict()
+    return {
+        "fixes": [asdict(f) for f in fixes],
+        "before": before.to_dict()["summary"],
+        "report": rep,
+        "manual": [{**i, "reason": _manual(i)} for i in rep["issues"] if i["severity"] == "error"],
+        "files": [{"filename": n, "content": d.decode("utf-8-sig")} for n, d in current],
+    }
