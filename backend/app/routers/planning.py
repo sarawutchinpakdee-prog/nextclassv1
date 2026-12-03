@@ -424,11 +424,33 @@ def _joint_view(db: Session) -> dict:
             sets.setdefault(a.joint_key, []).append(a)
         elif not a.alt_teacher_ids:
             free.setdefault((a.subject_id, a.teacher_id, a.periods_per_week, a.practice_periods or 0), []).append(a)
-    out_sets = [{"key": k, **head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m)}
-                for k, m in sets.items()]
-    cands = [{**head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m)}
-             for m in free.values() if len({a.class_id for a in m}) >= 2]
+    base = _joint_records(db)
+
+    def problems(ids: list[str], key: str) -> list[str]:
+        """Why this set can never be timetabled (empty = fine): built exactly as the solver would build it."""
+        from ..engine.diagnosis import joint_findings
+        from ..engine.problem import build_problem
+        recs = dict(base)
+        recs["teaching_assignments"] = [{**r, "joint_key": key} if r["assignment_id"] in ids else r
+                                        for r in base["teaching_assignments"]]
+        try:
+            p = build_problem(recs, False, dynamic=[])
+        except Exception:
+            return []
+        return [f["message"] for f in joint_findings(p)]
+
+    out_sets = [{"key": k, **head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m),
+                 "problems": problems([a.assignment_id for a in m], k)} for k, m in sets.items()]
+    cands = []
+    for i, m in enumerate(x for x in free.values() if len({a.class_id for a in x}) >= 2):
+        cands.append({**head(m[0]), "groups": [item(a) for a in m], "students": sum(item(a)["students"] for a in m),
+                      "problems": problems([a.assignment_id for a in m], f"CAND-{i}")})
     return {"sets": out_sets, "candidates": cands}
+
+
+def _joint_records(db: Session) -> dict:
+    from ..scheduling import load_records
+    return load_records(db)
 
 
 @router.get("/joint-lessons", dependencies=[Depends(current_user)])
@@ -462,6 +484,9 @@ def put_joint(body: JointIn, db: Session = Depends(get_db)) -> dict:
             r.joint_key = key
         made.append(key)
     db.flush()
+    bad = [f"{x['subject_name']}: {'; '.join(x['problems'])}" for x in _joint_view(db)["sets"] if x["key"] in made and x["problems"]]
+    if bad:
+        raise HTTPException(422, "เรียนรวมไม่ได้ — " + " | ".join(bad))
     _gate(db)
     db.add(models.ImportLog(source="planning", datasets="teaching_assignments", rows_imported=len(made), errors=0, warnings=0,
                             status="success"))

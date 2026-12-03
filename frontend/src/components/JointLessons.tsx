@@ -21,24 +21,28 @@ export default function JointLessons({ isAdmin, onChanged }: { isAdmin: boolean;
   const ids = (c: JointItem) => c.groups.map((g) => g.assignment_id);
   const label = (c: JointItem) => `${c.subject_id} ${c.subject_name} · ${c.teacher_name} · ${c.periods} คาบ · ${c.groups.map((g) => g.class_name).join(" + ")} (${c.students} คน)`;
 
+  const okCands = view ? view.candidates.filter((c) => c.problems.length === 0) : [];
+  const badSets = view ? view.sets.filter((c) => c.problems.length > 0) : [];
+
   return (
     <Card className="mt-4" delay={0.05}>
       <CardHeader icon={Users2} title="เรียนรวม (หลายกลุ่มเรียนพร้อมกัน)"
         subtitle="วิชาเดียวกัน ครูคนเดียวกัน จำนวนคาบเท่ากัน ของหลายกลุ่ม จะถูกจัดให้เรียนช่วงเวลาเดียวกันในห้องเดียว (ห้องต้องจุทุกกลุ่มรวมกัน) — ตั้งก่อนสร้างตาราง"
-        action={isAdmin && view && view.candidates.length > 0 ? (
-          <button className="btn-primary" disabled={busy} onClick={() => run(() => planningApi.saveJoint(view.candidates.map(ids)), `ตั้งเรียนรวม ${view.candidates.length} วิชาแล้ว`)}>
-            {busy && <Loader2 size={15} className="animate-spin" />} ตั้งเรียนรวมทั้งหมดที่แนะนำ ({view.candidates.length})
+        action={isAdmin && view && okCands.length > 0 ? (
+          <button className="btn-primary" disabled={busy} onClick={() => run(() => planningApi.saveJoint(okCands.map(ids)), `ตั้งเรียนรวม ${okCands.length} วิชาแล้ว`)}>
+            {busy && <Loader2 size={15} className="animate-spin" />} ตั้งเรียนรวมทั้งหมดที่ทำได้ ({okCands.length})
           </button>
         ) : undefined} />
       {err ? <ErrorBox message={err} onRetry={load} /> : !view ? null : (
         <>
           {msg && <p className="mb-2 text-xs text-ink-600">{msg}</p>}
+          {badSets.length > 0 && <p className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">มีชุดเรียนรวม {badSets.length} ชุดที่จัดไม่ได้ ทำให้สร้างตารางไม่สำเร็จ — กด X ยกเลิกชุดที่มีแถบสีแดงด้านล่าง</p>}
           <h4 className="mb-1.5 text-xs font-bold text-ink-500">เรียนรวมอยู่แล้ว ({view.sets.length})</h4>
           <ul className="mb-3 space-y-1.5 text-sm">
             {view.sets.length === 0 && <li className="text-xs text-ink-400">ยังไม่มี</li>}
             {view.sets.map((c) => (
-              <li key={c.key} className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2">
-                <span>{label(c)}</span>
+              <li key={c.key} className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 ${c.problems.length ? "bg-rose-50" : "bg-emerald-50"}`}>
+                <span>{label(c)}{c.problems.map((m, k) => <span key={k} className="mt-0.5 block text-xs font-semibold text-rose-700">⚠ {m}</span>)}</span>
                 {isAdmin && <button className="text-rose-500 hover:text-rose-700" title="ยกเลิกเรียนรวม" disabled={busy}
                   onClick={() => run(() => planningApi.removeJoint(c.key!), "ยกเลิกแล้ว")}><X size={15} /></button>}
               </li>
@@ -49,8 +53,8 @@ export default function JointLessons({ isAdmin, onChanged }: { isAdmin: boolean;
             {view.candidates.length === 0 && <li className="text-xs text-ink-400">ไม่มีวิชาที่ซ้ำกันข้ามกลุ่ม</li>}
             {view.candidates.map((c, i) => (
               <li key={i} className="flex items-center justify-between gap-2 rounded-xl bg-sage-50/70 px-3 py-2">
-                <span>{label(c)}</span>
-                {isAdmin && <button className="btn-ghost px-2 py-1 text-xs" disabled={busy}
+                <span>{label(c)}{c.problems.map((m, k) => <span key={k} className="mt-0.5 block text-xs font-semibold text-amber-700">เรียนรวมไม่ได้: {m}</span>)}</span>
+                {isAdmin && <button className="btn-ghost px-2 py-1 text-xs" disabled={busy || c.problems.length > 0}
                   onClick={() => run(() => planningApi.saveJoint([ids(c)]), "ตั้งเรียนรวมแล้ว — มีผลตอนสร้างตารางครั้งถัดไป")}>เรียนรวม</button>}
               </li>
             ))}

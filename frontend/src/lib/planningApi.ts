@@ -46,7 +46,7 @@ export interface Availability {
 export interface PracticalLimit { id: string; group_id: string | null; day: string | null; max_subjects: number; enabled: boolean }
 
 export interface JointGroup { assignment_id: string; class_id: string; class_name: string; students: number }
-export interface JointItem { key?: string; subject_id: string; subject_name: string; teacher_id: string; teacher_name: string; periods: number; groups: JointGroup[]; students: number }
+export interface JointItem { key?: string; subject_id: string; subject_name: string; teacher_id: string; teacher_name: string; periods: number; groups: JointGroup[]; students: number; problems: string[] }
 export interface JointView { sets: JointItem[]; candidates: JointItem[] }
 
 export interface ActivityTemplate {

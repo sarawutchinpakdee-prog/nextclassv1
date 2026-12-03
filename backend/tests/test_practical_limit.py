@@ -39,6 +39,17 @@ def test_joint_lessons_api_roundtrip(client):
     pair = next((ids for ids in seen.values() if len(ids) >= 2), None)
     if pair is None:
         pytest.skip("sample data has no subject taught by one teacher to two groups")
+    # the sample rooms are too small for both groups together: refused, with the reason shown on the candidate
+    bad = client.put("/api/planning/joint-lessons", json={"sets": [pair[:2]]})
+    assert bad.status_code == 422 and "เรียนรวมไม่ได้" in bad.text
+    assert client.get("/api/planning/joint-lessons").json()["sets"] == []
+    assert any(c["problems"] for c in client.get("/api/planning/joint-lessons").json()["candidates"])
+    from app.database import SessionLocal
+    from app import models
+    with SessionLocal() as db:                       # make every room big enough, then it works
+        for room in db.query(models.Room).all():
+            room.capacity = 500
+        db.commit()
     r = client.put("/api/planning/joint-lessons", json={"sets": [pair[:2]]})
     assert r.status_code == 200, r.text
     key = r.json()["created"][0]

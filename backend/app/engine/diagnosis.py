@@ -40,6 +40,31 @@ def _f(category: str, certainty: str, message: str, **entities: Any) -> dict[str
             "message": message, "entities": entities}
 
 
+def joint_findings(p: Problem) -> list[dict[str, Any]]:
+    """Certain problems of joint lessons (เรียนรวม): no room holds everyone, or the groups/teacher share too few free periods."""
+    out: list[dict[str, Any]] = []
+    slot_ids = {s.id for s in p.slots}
+    for key, members in p.joint_sets().items():
+        lead = members[0]
+        names = " + ".join(p.groups[m.group_id].name for m in members if m.group_id in p.groups)
+        label = f"เรียนรวม {lead.subject_id} ({names})"
+        if not p.eligible_rooms(lead):
+            biggest = max((r.capacity for r in p.rooms.values() if p.room_type_ok(lead, r)), default=0)
+            out.append(_f("rooms_insufficient", "certain",
+                          f"{label}: นักเรียนรวม {p.students_of(lead)} คน แต่ห้องที่ใช้ได้จุมากสุด {biggest} คน — ไม่มีห้องรองรับ",
+                          assignment=lead.id, students=p.students_of(lead), biggest_room=biggest))
+        av = set(slot_ids)
+        av &= set().union(*(slot_ids - set(p.blocked("teacher", t)) for t in lead.teacher_options))
+        av &= slot_ids - set(p.blocked("subject", lead.subject_id))
+        for m in members:
+            av &= slot_ids - set(p.blocked("class", m.group_id))
+        if lead.periods > len(av):
+            out.append(_f("subject_overconstrained", "certain",
+                          f"{label}: ต้องการ {lead.periods} คาบ แต่ช่วงที่ครูและทุกกลุ่มว่างตรงกันมีเพียง {len(av)} คาบ",
+                          assignment=lead.id, required=lead.periods, available=len(av)))
+    return out
+
+
 def precheck(p: Problem) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     slot_ids = {s.id for s in p.slots}
@@ -93,7 +118,7 @@ def precheck(p: Problem) -> list[dict[str, Any]]:
         if not rooms:
             out.append(_f("rooms_insufficient", "certain",
                           f"ไม่มีห้องที่รองรับ {a.subject_id} ของ {p.groups[a.group_id].name} "
-                          f"(ต้องการประเภท {subj.room_type} และจุได้ ≥ {p.groups[a.group_id].students} คน)",
+                          f"(ต้องการประเภท {subj.room_type} และจุได้ ≥ {p.students_of(a)} คน)",
                           assignment=a.id, subject=a.subject_id, group=a.group_id, room_type=subj.room_type))
         demand_type[subj.room_type] += a.periods
         # combined availability of teacher, group, subject
@@ -116,6 +141,7 @@ def precheck(p: Problem) -> list[dict[str, Any]]:
         elif cap and need > 0.9 * cap:
             out.append(_f("rooms_insufficient", "hint", f"ห้อง '{rt}' ถูกใช้ {need}/{cap} คาบ (แน่นมาก) อาจชนกันกับคาบที่ครูและกลุ่มว่าง",
                           room_type=rt, required=need, capacity=cap))
+    out.extend(joint_findings(p))
     # hard rule interactions
     fixed: dict[tuple[str, str], list[str]] = defaultdict(list)
     for r in p.hard_rules("fixed_slot"):
