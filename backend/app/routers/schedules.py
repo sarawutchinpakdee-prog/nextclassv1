@@ -18,6 +18,7 @@ from ..engine.config import SOFT_IDS, SOFT_LABELS, SolverConfig
 from ..engine.diagnosis import precheck
 from ..engine.schedule_validator import HARD_LABELS
 from ..proposals import audit
+from ..solver_prefs import SolverPrefs, load_prefs, save_prefs, with_prefs
 from ..scheduling import break_periods, build, cancel, recommended_time, dataset_gate, make_config, revalidate, set_breaks, submit
 
 router = APIRouter(prefix="/schedules", tags=["scheduling"], dependencies=[Depends(current_user)])
@@ -114,7 +115,45 @@ def get_recommended_time(db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/breaks")
 def get_breaks(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Periods with their times and break state, and the default rest rule — asked before generating."""
-    return {"periods": break_periods(db), "max_consecutive_periods": SolverConfig().max_consecutive_periods}
+    return {"periods": break_periods(db), "max_consecutive_periods": load_prefs(db).max_consecutive_periods}
+
+
+class BreaksUpdate(BaseModel):
+    breaks: dict[int, bool] = Field(max_length=24)
+
+
+def _apply_breaks(db: Session, user: User, breaks: dict[int, bool]) -> None:
+    known = {x["period"] for x in break_periods(db)}
+    if unknown := sorted(set(breaks) - known):
+        raise HTTPException(422, f"ไม่มีคาบ {', '.join(map(str, unknown))} ในข้อมูลคาบเวลา")
+    changed = set_breaks(db, breaks)
+    if changed:
+        audit(db, user, "timeslots.breaks", entity_type="timeslots", details={
+            "breaks": sorted(p for p, on in breaks.items() if on), "teaching": sorted(p for p, on in breaks.items() if not on),
+            "slots": changed}, commit=False)
+        db.commit()
+
+
+@router.put("/breaks", dependencies=_admin)
+def put_breaks(req: BreaksUpdate, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Save break periods from the settings page (same effect as choosing them before generating)."""
+    _apply_breaks(db, user, req.breaks)
+    return {"periods": break_periods(db), "max_consecutive_periods": load_prefs(db).max_consecutive_periods}
+
+
+@router.get("/settings")
+def get_settings_prefs(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Saved generation preferences (the defaults of every run) and the rules that are always enforced."""
+    return {"prefs": load_prefs(db).model_dump(),
+            "hard_constraints": [{"id": k, "label": v} for k, v in HARD_LABELS.items()]}
+
+
+@router.put("/settings", dependencies=_admin)
+def put_settings_prefs(req: SolverPrefs, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    save_prefs(db, req, user.name)
+    audit(db, user, "solver.settings", entity_type="settings", entity_id="solver", details=req.model_dump(), commit=False)
+    db.commit()
+    return get_settings_prefs(db)
 
 
 @router.post("/generate", status_code=status.HTTP_202_ACCEPTED, response_model=GenerateAccepted, dependencies=_admin)
@@ -127,20 +166,14 @@ def generate(req: GenerateRequest | None = None, db: Session = Depends(get_db), 
     body = req.model_dump() if req else {}
     breaks = body.pop("breaks", None)
     auto_time = body.pop("auto_time", False)
+    # saved preferences are the defaults; anything the request sets explicitly wins
+    merged = with_prefs(db, body)
     try:
-        cfg = make_config(body or None)
+        cfg = make_config(merged)
     except Exception as exc:
         raise HTTPException(422, f"ค่า config ไม่ถูกต้อง: {exc}") from exc
     if breaks:
-        known = {x["period"] for x in break_periods(db)}
-        if unknown := sorted(set(breaks) - known):
-            raise HTTPException(422, f"ไม่มีคาบ {', '.join(map(str, unknown))} ในข้อมูลคาบเวลา")
-        changed = set_breaks(db, breaks)
-        if changed:
-            audit(db, user, "timeslots.breaks", entity_type="timeslots", details={
-                "breaks": sorted(p for p, on in breaks.items() if on), "teaching": sorted(p for p, on in breaks.items() if not on),
-                "slots": changed}, commit=False)
-            db.commit()
+        _apply_breaks(db, user, breaks)
     p = build(db, cfg)
     if not p.assignments:
         raise HTTPException(422, "ยังไม่มีข้อมูล teaching_assignments ให้จัดตาราง")

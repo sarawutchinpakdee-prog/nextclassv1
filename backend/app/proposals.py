@@ -29,6 +29,7 @@ from .engine.constraints import ConstraintError, detect_conflicts
 from .engine.metrics import score_schedule
 from .engine.problem import Problem, fingerprint
 from .engine.schedule_validator import validate_schedule
+from .solver_prefs import with_prefs
 from .scheduling import _executor, _execute, active_constraints, build, load_records, make_config
 
 log = logging.getLogger("next_class.proposals")
@@ -242,6 +243,8 @@ def create_draft(db: Session, user: User, *, source: str, summary: str, add: lis
     config_overrides = dict(config_overrides or {})
     if "weights" not in config_overrides and "weight_stability" not in config_overrides:
         config_overrides["weight_stability"] = 15   # keep the re-schedule close to the current timetable
+    # the settings page ("ตั้งค่าการจัดตาราง") applies here too; what the request asks for explicitly wins
+    config_overrides = with_prefs(db, config_overrides)
     cfg = make_config(dict(config_overrides))
     records = load_records(db)
     from .engine.problem import build_problem

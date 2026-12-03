@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
+import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { useUnseenUpdate } from "../lib/changelog";
 import UpdateBanner from "./UpdateBanner";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { to: "/requests", label: "คำขอ/สอนแทน", short: "คำขอ", en: "Requests", icon: ClipboardList, admin: true, group: "งานประจำวัน" },
   { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true, group: "งานประจำวัน" },
   { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot, group: "งานประจำวัน" },
+  { to: "/settings", label: "ตั้งค่าการจัดตาราง", short: "ตั้งค่า", en: "Schedule settings", icon: Settings, group: "ข้อมูลเพิ่มเติม" },
   { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database, group: "ข้อมูลเพิ่มเติม" },
   { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap, group: "ข้อมูลเพิ่มเติม" },
   { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true, group: "ระบบ" },

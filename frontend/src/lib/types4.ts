@@ -180,6 +180,12 @@ export interface SubCandidate { teacher_id: string; teacher_name: string; depart
 
 /** GET /schedules/breaks — "break" = a break on every day, "mixed" = on some days only. */
 export interface BreakPeriod { period: number; start_time: string; end_time: string; state: "break" | "mixed" | "class"; activity: boolean }
+export interface SolverPrefs {
+  max_consecutive_periods: number; max_consecutive_theory: number; strict_special_rooms: boolean;
+  spread_subjects: boolean; reduce_student_gaps: boolean; reduce_teacher_gaps: boolean; balance_teacher_day: boolean;
+  balance_teacher_load: boolean; practice_blocks: boolean; fewer_room_changes: boolean; room_fit: boolean; short_days: boolean;
+}
+export interface SolverSettingsData { prefs: SolverPrefs; hard_constraints: { id: string; label: string }[] }
 export interface BreakInfo { periods: BreakPeriod[]; max_consecutive_periods: number }
 
 /** POST /manual-edit/suggest — how = "room" (free room, same period) | "move" (nearest free period) | "revert". */

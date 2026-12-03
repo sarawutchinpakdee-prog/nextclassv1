@@ -336,3 +336,20 @@ def test_migration_adds_phase3_columns_to_existing_phase2_table(tmp_path):
     assert {"purpose", "constraint_set"} <= cols
     with eng.connect() as conn:
         assert conn.execute(text("SELECT state, purpose FROM schedule_runs")).one() == ("completed", None)
+
+
+def test_copilot_proposals_follow_the_saved_settings(scheduled):
+    c, _ = scheduled
+    prefs = c.get("/api/schedules/settings", headers=ADMIN).json()["prefs"]
+    body = {**prefs, "reduce_teacher_gaps": False, "strict_special_rooms": True, "max_consecutive_periods": 3}
+    assert c.put("/api/schedules/settings", json=body, headers=ADMIN).status_code == 200
+
+    r = chat(c, "ปิดห้อง G1")
+    ov = r["proposal"]["config_overrides"]
+    assert ov["weights"]["S13"] == 0 and ov["allow_general_in_special_rooms"] is False and ov["max_consecutive_periods"] == 3
+    assert ov["weight_stability"] == 15            # the re-schedule still stays close to the current timetable
+
+    # what the command asks for explicitly wins over a switched-off rule
+    r2 = chat(c, "ช่วยลดช่วงเวลาว่างของ A")
+    assert r2["proposal"]["config_overrides"]["weights"]["S12"] > 10
+    assert r2["proposal"]["config_overrides"]["weights"]["S13"] == 0

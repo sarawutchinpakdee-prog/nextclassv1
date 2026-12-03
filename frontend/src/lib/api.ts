@@ -1,7 +1,7 @@
 import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
-  ShareCreate, ShareLink, SheetSettings, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
+  ShareCreate, ShareLink, SheetSettings, SolverPrefs, SolverSettingsData, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
   ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution, BreakInfo, EditSuggest,
 } from "./types4";
 import type {
@@ -173,6 +173,9 @@ export const api = {
   restore: (id: number, note?: string) => request<HistVersion>(`/history/${id}/restore`, json({ confirm: true, note: note || null })),
   /** Periods with their times and break state, asked before generating. */
   breaks: () => request<BreakInfo>("/schedules/breaks"),
+  setBreaks: (breaks: Record<number, boolean>) => request<BreakInfo>("/schedules/breaks", json({ breaks }, "PUT")),
+  solverSettings: () => request<SolverSettingsData>("/schedules/settings"),
+  setSolverSettings: (prefs: SolverPrefs) => request<SolverSettingsData>("/schedules/settings", json(prefs, "PUT")),
   recommendedTime: () => request<{ seconds: number; periods: number; groups: number; size: string; reason: string }>("/schedules/recommended-time"),
   generate: (body: Record<string, unknown> = {}) => request<{ schedule_id: number; state: string; time_limit_seconds?: number; time_reason?: string | null }>("/schedules/generate", json(body)),
   cancelRun: (id: number) => request<{ schedule_id: number; state: string }>(`/schedules/${id}/cancel`, { method: "POST" }),

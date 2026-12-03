@@ -86,7 +86,7 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
           <Link className="btn-primary px-3 py-1.5 text-xs" to="/history">ไปตรวจและยืนยันตาราง <ArrowRight size={14} /></Link>
         </div>
       )}
-      <p className="mt-3 text-[11px] text-ink-400">ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
+      <p className="mt-3 text-[11px] text-ink-400">ใช้เงื่อนไขจาก <Link className="underline" to="/settings">ตั้งค่าการจัดตาราง</Link> · ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
       <GenerateDialog open={askBreaks} onClose={() => setAskBreaks(false)} onStart={generate} />
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </Card>

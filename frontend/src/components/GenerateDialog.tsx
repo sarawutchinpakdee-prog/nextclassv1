@@ -7,18 +7,9 @@ import { Modal } from "./states";
 
 /** Asked before every timetable generation: which periods are break time (every day), and how many periods a
  *  group may study back-to-back before it must get a break. Break times are saved to the timeslots data, so the
- *  timetable, exports and later checks all show them; the rest rule is kept with the run. */
+ *  timetable, exports and later checks all show them; the rest rule starts from the value saved on the settings page and applies to this run only. */
 
-const MAX_KEY = "nextclass.maxConsecutive";
 const MAX_OPTIONS = [0, 2, 3, 4, 5, 6];
-
-function savedMax(fallback: number): number {
-  try {
-    const v = localStorage.getItem(MAX_KEY);
-    if (v !== null && MAX_OPTIONS.includes(Number(v))) return Number(v);
-  } catch { /* storage blocked */ }
-  return fallback;
-}
 
 export default function GenerateDialog({ open, onClose, onStart }: {
   open: boolean; onClose: () => void; onStart: (body: { max_consecutive_periods: number; breaks: Record<number, boolean> }) => Promise<void>;
@@ -36,7 +27,7 @@ export default function GenerateDialog({ open, onClose, onStart }: {
     api.breaks().then((b) => {
       setInfo(b);
       setPick(Object.fromEntries(b.periods.map((p) => [p.period, p.state === "break" ? true : p.state === "mixed" ? null : false])));
-      setMaxRun(savedMax(b.max_consecutive_periods || 4));
+      setMaxRun(MAX_OPTIONS.includes(b.max_consecutive_periods) ? b.max_consecutive_periods : 4);
     }).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
   }, [open]);
 
@@ -49,7 +40,6 @@ export default function GenerateDialog({ open, onClose, onStart }: {
   async function start() {
     const breaks: Record<number, boolean> = {};
     for (const [k, v] of Object.entries(pick)) if (v !== null && v !== initial(Number(k))) breaks[Number(k)] = v;
-    try { localStorage.setItem(MAX_KEY, String(maxRun)); } catch { /* storage blocked */ }
     setBusy(true);
     try { await onStart({ max_consecutive_periods: maxRun, breaks }); onClose(); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }

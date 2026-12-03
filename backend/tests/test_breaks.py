@@ -62,7 +62,7 @@ def test_breaks_endpoint_and_generate_saves_break_times(client):
     load(ds.valid())
     b = client.get("/api/schedules/breaks", headers=ADMIN).json()
     assert {x["period"]: x["state"] for x in b["periods"]} == {1: "class", 2: "class", 3: "class", 4: "break"}
-    assert b["max_consecutive_periods"] == 0
+    assert b["max_consecutive_periods"] == 4  # saved default (settings page), not the env value
 
     assert client.post("/api/schedules/generate", json={"breaks": {"9": True}}, headers=ADMIN).status_code == 422
     # period 4 (the lunch on Monday) becomes a teaching period again; the run keeps the rest rule in its config
@@ -85,3 +85,23 @@ def test_breaks_endpoint_and_generate_saves_break_times(client):
     from app.database import SessionLocal
     with SessionLocal() as db:
         assert db.get(models.TimeSlot, "MON-4").slot_type == "lunch"
+
+
+def test_solver_settings_saved_and_used_as_defaults(client):
+    from app.scheduling import make_config
+    from app.solver_prefs import SolverPrefs, prefs_overrides
+
+    got = client.get("/api/schedules/settings", headers=ADMIN).json()
+    assert got["prefs"]["max_consecutive_periods"] == 4 and got["prefs"]["spread_subjects"] is True
+    assert any(h["id"] == "H01" for h in got["hard_constraints"])
+
+    body = {**got["prefs"], "spread_subjects": False, "strict_special_rooms": True, "max_consecutive_periods": 3}
+    assert client.put("/api/schedules/settings", json=body, headers={"X-Role": "viewer", "X-User": "v"}).status_code == 403
+    assert client.put("/api/schedules/settings", json={**body, "bogus": 1}, headers=ADMIN).status_code == 422
+    assert client.put("/api/schedules/settings", json=body, headers=ADMIN).status_code == 200
+    assert client.get("/api/schedules/settings", headers=ADMIN).json()["prefs"]["spread_subjects"] is False
+
+    # switched-off rules get weight 0; the strict-room switch flips allow_general_in_special_rooms
+    cfg = make_config(prefs_overrides(SolverPrefs(**body)))
+    assert cfg.weights()["S11"] == 0 and cfg.weights()["S19"] == 0 and cfg.weights()["S12"] == 10
+    assert cfg.allow_general_in_special_rooms is False and cfg.max_consecutive_periods == 3
