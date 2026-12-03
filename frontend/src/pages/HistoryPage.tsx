@@ -2,9 +2,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight, CheckCircle2, CircleX, Eye, GitCompareArrows, History, Loader2, Play, RefreshCw, RotateCcw, Undo2, Wand2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import GenerateDialog from "../components/GenerateDialog";
 import { ApiErrorState, ConfirmDialog, EmptyState, Modal, PageSkeleton } from "../components/states";
 import { Card, CardHeader, PageHeader, Toast } from "../components/ui";
 import { api } from "../lib/api";
@@ -24,10 +23,6 @@ export default function HistoryPage() {
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "restore" | "undo" | "adopt"; v?: HistVersion; runId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [gen, setGen] = useState<{ id: number; state: string; message?: string | null } | null>(null);
-  const [limit, setLimit] = useState(0);   // 0 = auto: the server picks the time from the size of the data
-  const rec = useAsync(() => api.recommendedTime().catch(() => null), []);
-  const [askBreaks, setAskBreaks] = useState(false);
 
   const fail = (e: unknown) => setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
 
@@ -51,47 +46,17 @@ export default function HistoryPage() {
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
 
-  /** Called by the break-time dialog, which asks for break times and the rest rule first. */
-  async function generate(opts: { max_consecutive_periods: number; breaks: Record<number, boolean> }) {
-    const r = await api.generate(limit ? { time_limit_seconds: limit, ...opts } : { auto_time: true, ...opts });
-    setGen({ id: r.schedule_id, state: r.state });
-    if (r.time_reason) setToast({ kind: "success", message: `เริ่มจัดตาราง #${r.schedule_id} — ${r.time_reason}` });
-  }
-  useEffect(() => {
-    if (!gen || !["queued", "running"].includes(gen.state)) return;
-    const t = setTimeout(async () => {
-      try {
-        const s = await api.runStatus(gen.id);
-        setGen({ id: gen.id, state: s.state, message: s.message });
-        if (!["queued", "running"].includes(s.state)) {
-          await reload();
-          setToast(s.schedule_status === "ready"
-            ? { kind: "success", message: `สร้างตาราง #${gen.id} สำเร็จ (${statusTh(s.solver_status)}) — กด “ใช้เป็นตารางปัจจุบัน” เพื่อยืนยัน` }
-            : s.state === "cancelled" ? { kind: "success", message: `ยกเลิกการจัดตาราง #${gen.id} แล้ว — กด “สร้างตาราง” เพื่อลองใหม่ได้ทันที` }
-            : { kind: "error", message: `ตาราง #${gen.id}: ${statusTh(s.schedule_status ?? s.state)} ${s.message ?? ""}` });
-        }
-      } catch (e) { fail(e); setGen(null); }
-    }, 1200);
-    return () => clearTimeout(t);
-  }, [gen, reload]);
-
-  async function cancelGen() {
-    if (!gen) return;
-    try { await api.cancelRun(gen.id); } catch (e) { fail(e); }
-  }
-
   async function openDetail(id: number) {
     try { setDetail(await api.historyDetail(id)); } catch (e) { fail(e); }
   }
 
   if (loading && !data) return <PageSkeleton cards={3} />;
   if (error || !data) return <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} />;
-  const running = !!gen && ["queued", "running"].includes(gen.state);
   const adoptable = data.runs.filter((r) => r.schedule_status === "ready" && !r.in_version);
 
   return (
     <>
-      <PageHeader title="ประวัติและเวอร์ชัน" subtitle="ทุกการเปลี่ยนตารางถูกเก็บเป็นเวอร์ชันพร้อม Snapshot — Restore/Undo สร้างเวอร์ชันใหม่เสมอ ไม่ลบประวัติเดิม"
+      <PageHeader title="ขั้นที่ 3 · ยืนยันตารางและเวอร์ชัน" subtitle="ตรวจตารางที่สร้างเสร็จแล้วกด “ใช้เป็นตารางปัจจุบัน” · ทุกการเปลี่ยนแปลงถูกเก็บเป็นเวอร์ชัน ย้อนกลับได้เสมอ"
         actions={<>
           <button className="btn-ghost" onClick={reload} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> รีเฟรช</button>
           {perms.restore_version && <button className="btn-ghost" disabled={!data.can_undo} onClick={() => setConfirm({ kind: "undo" })} title={data.can_undo ? "ย้อนการเปลี่ยนแปลงล่าสุด" : "ไม่มีเวอร์ชันก่อนหน้า"}><Undo2 size={16} /> Undo ล่าสุด</button>}
@@ -121,7 +86,7 @@ export default function HistoryPage() {
                         </div>
                         <div className="mt-1 text-xs text-ink-500">{fmtDate(v.created_at)} · โดย {v.created_by} · {v.entries} คาบ · ตาราง #{v.run_id}</div>
                         <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-500">
-                          <span className="inline-flex items-center gap-1">{v.hard_passed ? <CheckCircle2 size={12} className="text-sage-600" /> : <CircleX size={12} className="text-rose-600" />}Hard {v.constraint_summary.hard_passed}/{v.constraint_summary.hard_checks}</span>
+                          <span className="inline-flex items-center gap-1">{v.hard_passed ? <CheckCircle2 size={12} className="text-sage-600" /> : <CircleX size={12} className="text-rose-600" />}กฎบังคับ {v.constraint_summary.hard_passed}/{v.constraint_summary.hard_checks}</span>
                           <span>เงื่อนไขเพิ่มเติม {v.constraint_summary.dynamic} (บังคับ {v.constraint_summary.dynamic_hard} · ควรทำ {v.constraint_summary.dynamic_soft})</span>
                         </div>
                         {v.note && <div className="mt-1 text-xs italic text-ink-400">{v.note}</div>}
@@ -146,22 +111,9 @@ export default function HistoryPage() {
         <div className="space-y-4">
           {perms.generate_schedule && (
             <Card delay={0.05}>
-              <CardHeader icon={Wand2} title="สร้างตารางใหม่" subtitle="AI จัดตาราง (OR-Tools) แล้วตรวจซ้ำอัตโนมัติ" />
-              <label className="block text-xs font-semibold text-ink-500">เวลาให้ AI คิด
-                <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-sage-100 bg-white px-3 py-2 text-sm">
-                  <option value={0}>อัตโนมัติตามขนาดข้อมูล (แนะนำ){rec.data ? ` ≈ ${rec.data.seconds} วินาที` : ""}</option>
-                  {[30, 60, 120, 300, 600].map((s) => <option key={s} value={s}>{s} วินาที</option>)}
-                </select>
-              </label>
-              {limit === 0 && rec.data && <p className="mt-1 text-[11px] text-ink-500">{rec.data.reason}</p>}
-              <button className="btn-primary mt-3 w-full" onClick={() => setAskBreaks(true)} disabled={running}>
-                {running ? <><Loader2 size={16} className="animate-spin" /> กำลังจัดตาราง #{gen!.id} ({statusTh(gen!.state)})</> : <><Play size={16} /> สร้างตาราง</>}
-              </button>
-              {running && (
-                <button className="btn-ghost mt-2 w-full text-rose-700" onClick={cancelGen}><CircleX size={16} /> ยกเลิกการคำนวณ</button>
-              )}
-              <p className="mt-2 text-[11px] text-ink-400">ระบบจะถามเวลาพักก่อนเริ่ม · ตารางใหม่ยังไม่ถูกใช้จนกว่าจะกด “ใช้เป็นตารางปัจจุบัน”</p>
-              <GenerateDialog open={askBreaks} onClose={() => setAskBreaks(false)} onStart={generate} />
+              <CardHeader icon={Wand2} title="ต้องการตารางใหม่?" subtitle="สร้างได้ที่ขั้นที่ 2 หลังตรวจสอบข้อมูลผ่านแล้ว" />
+              <Link className="btn-primary w-full" to="/validator"><Play size={16} /> ไปตรวจสอบข้อมูลและสร้างตาราง</Link>
+              <p className="mt-2 text-[11px] text-ink-400">ตารางที่สร้างเสร็จจะขึ้นในรายการด้านล่าง กด “ใช้เป็นตารางปัจจุบัน” เพื่อยืนยัน</p>
             </Card>
           )}
           <Card delay={0.08}>

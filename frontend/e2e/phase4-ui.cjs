@@ -60,9 +60,12 @@ const log = (...a) => console.log(...a);
   await p.goto(B + '/analytics'); await p.waitForSelector('text=Hard Constraint Status'); await shot(p, 'd-analytics-quality');
   for (const t of ['กลุ่มเรียน', 'ครู', 'ห้อง']) { await p.getByRole('tab', { name: t }).first().click(); await shot(p, `d-analytics-${t}`); }
   // history: generate new run via UI, adopt, compare, restore, undo
-  await p.goto(B + '/history'); await p.waitForSelector('text=รายการเวอร์ชัน');
+  // the generate button now lives under the data check (step 2)
+  await p.goto(B + '/validator'); await p.getByRole('button', { name: 'สร้างตาราง' }).waitFor();
   await p.locator('select').first().selectOption('30');
   await p.getByRole('button', { name: 'สร้างตาราง' }).click();
+  await p.locator('[role=dialog]').getByRole('button', { name: 'สร้างตาราง' }).click().catch(() => undefined);
+  await p.goto(B + '/history'); await p.waitForSelector('text=รายการเวอร์ชัน');
   await p.getByRole('button', { name: 'ใช้เป็นตารางปัจจุบัน' }).first().waitFor({ timeout: 90000 });
   await p.getByRole('button', { name: 'ใช้เป็นตารางปัจจุบัน' }).first().click(); await p.getByRole('button', { name: 'ยืนยัน', exact: true }).click();
   await p.waitForSelector('text=เวอร์ชัน 2'); log('v2 adopted via UI');

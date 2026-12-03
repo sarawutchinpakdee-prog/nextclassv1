@@ -15,19 +15,21 @@ import { useMediaQuery, useOnline } from "../lib/useMediaQuery";
 import { OfflineBanner } from "./states";
 import { NongTimeProvider, NongTimeWidget } from "./NongTime";
 
-// Grouped so a first-time user sees what belongs together (group = heading in the expanded sidebar)
-const NAV = [
+// The admin flow reads top to bottom as numbered steps (step = badge number); the rest is grouped by purpose.
+type NavItem = { to: string; label: string; short: string; en: string; icon: typeof LayoutDashboard; mobile?: boolean; admin?: boolean; group: string; step?: number };
+const FLOW = "ทำตามลำดับ 1 → 5";
+const NAV: NavItem[] = [
   { to: "/", label: "แดชบอร์ด", short: "หน้าแรก", en: "Dashboard", icon: LayoutDashboard, mobile: true, group: "" },
-  { to: "/timetable", label: "ตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true, group: "ตารางเรียน" },
-  { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true, group: "ตารางเรียน" },
-  { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true, group: "ตารางเรียน" },
+  { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true, group: FLOW, step: 1 },
+  { to: "/validator", label: "ตรวจสอบ → สร้างตาราง", short: "ตรวจสอบ", en: "Validate", icon: ShieldCheck, group: FLOW, step: 2 },
+  { to: "/history", label: "ยืนยันตาราง/เวอร์ชัน", short: "ประวัติ", en: "Versions", icon: History, mobile: true, group: FLOW, step: 3 },
+  { to: "/timetable", label: "ดูตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true, group: FLOW, step: 4 },
+  { to: "/analytics", label: "วิเคราะห์คุณภาพ", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true, group: FLOW, step: 5 },
   { to: "/requests", label: "คำขอ/สอนแทน", short: "คำขอ", en: "Requests", icon: ClipboardList, admin: true, group: "งานประจำวัน" },
   { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true, group: "งานประจำวัน" },
   { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot, group: "งานประจำวัน" },
-  { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true, group: "ข้อมูล" },
-  { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database, group: "ข้อมูล" },
-  { to: "/validator", label: "ตรวจสอบข้อมูล", short: "ตรวจสอบ", en: "Validator", icon: ShieldCheck, group: "ข้อมูล" },
-  { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap, group: "ข้อมูล" },
+  { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database, group: "ข้อมูลเพิ่มเติม" },
+  { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap, group: "ข้อมูลเพิ่มเติม" },
   { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true, group: "ระบบ" },
   { to: "/changelog", label: "Log อัปเดต", short: "อัปเดต", en: "Updates", icon: Megaphone, group: "ระบบ" },
 ];
@@ -91,18 +93,23 @@ export default function Layout({ children }: { children: ReactNode }) {
             {isCollapsed ? <img src="/logo-mark.png" alt="Next Class" className="h-10 w-10 rounded-2xl bg-white shadow-glass" /> : <Logo />}
           </div>
           <nav className="mt-6 flex flex-1 flex-col gap-1 overflow-y-auto scrollbar-thin" aria-label="เมนูหลัก">
-            {nav.map(({ to, label, en, icon: Icon, group }, i) => (
+            {nav.map(({ to, label, en, icon: Icon, group, step }, i) => (
               <Fragment key={to}>
               {group && group !== nav[i - 1]?.group && (isCollapsed
                 ? <hr className="mx-4 my-1 border-sage-100" />
                 : <div className="px-3 pb-0.5 pt-3 text-[11px] font-bold tracking-wide text-ink-400">{group}</div>)}
-              <NavLink to={to} end={to === "/"} title={isCollapsed ? label : undefined}
+              <NavLink to={to} end={to === "/"} title={isCollapsed ? (step ? `ขั้นที่ ${step} · ${label}` : label) : undefined}
                 className={({ isActive }) => cn("group relative flex items-center gap-3 rounded-2xl py-2.5 text-sm font-semibold transition",
-                  isCollapsed ? "justify-center px-0" : "px-3", isActive ? "text-sage-800" : "text-ink-500 hover:bg-white/70 hover:text-ink-900")}>
+                  isCollapsed ? "justify-center px-0" : "px-3", isActive ? "text-sage-800" : "text-ink-500 hover:bg-white/70 hover:text-ink-900",
+                  // the thin line that joins one step to the next
+                  !isCollapsed && !!step && !!nav[i + 1]?.step && "after:absolute after:left-[23px] after:top-[32px] after:h-5 after:w-px after:bg-sage-200")}>
                 {({ isActive }) => (
                   <>
                     {isActive && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-sage-100/80" transition={{ type: "spring", bounce: 0.2, duration: 0.5 }} />}
-                    <Icon size={18} className="relative shrink-0" />
+                    {step && !isCollapsed
+                      ? <span className={cn("relative grid h-6 w-6 shrink-0 place-items-center rounded-full border text-[11px] font-bold", isActive ? "border-sage-600 bg-sage-600 text-white" : "border-sage-300 bg-white text-sage-700")}>{step}</span>
+                      : <Icon size={18} className="relative shrink-0" />}
+                    {step && isCollapsed && <span className="absolute left-3 top-1 grid h-4 w-4 place-items-center rounded-full bg-sage-600 text-[9px] font-bold text-white">{step}</span>}
                     {!isCollapsed && <><span className="relative flex-1">{label}</span><span className="nav-en-hint relative text-[10px] font-medium text-ink-300">{en}</span></>}
                     {to === "/changelog" && unseen && <UnseenDot className={isCollapsed ? "right-5 top-2" : "right-2 top-1/2 -translate-y-1/2"} />}
                   </>
