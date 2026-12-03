@@ -381,3 +381,34 @@ def test_delete_version_and_draft_timetable(v1):
     assert c.delete(f"/api/schedules/{draft}", headers=VIEWER).status_code == 403
     assert c.delete(f"/api/schedules/{draft}", headers=ADMIN).status_code == 200
     assert all(x["id"] != draft for x in c.get("/api/history", headers=VIEWER).json()["runs"])
+
+
+# ------------------------------------------------------------------ clear every timetable and version
+def test_clear_all_timetables_and_versions(v1):
+    from app import models
+
+    c, sid1, vid1 = v1
+    sid2 = gen(c, random_seed=7)
+    c.post("/api/versions/adopt", json={"run_id": sid2}, headers=ADMIN)
+    link = c.post("/api/share", json={"scope_type": "all", "pin_current_version": True}, headers=ADMIN).json()
+
+    # only an Admin, only with the typed phrase
+    assert c.get("/api/history/clear-preview", headers=VIEWER).status_code == 403
+    assert c.post("/api/history/clear", json={"confirm": "ล้างทั้งหมด"}, headers=VIEWER).status_code == 403
+    pre = c.get("/api/history/clear-preview", headers=ADMIN).json()
+    assert pre["phrase"] == "ล้างทั้งหมด" and pre["versions"] == 2 and pre["runs"] >= 2 and pre["pinned_links"] == 1 and pre["running"] == 0
+    assert c.post("/api/history/clear", json={"confirm": "ลบ"}, headers=ADMIN).status_code == 400
+
+    r = c.post("/api/history/clear", json={"confirm": "ล้างทั้งหมด"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["cleared"]["versions"] == 2
+    h = c.get("/api/history", headers=VIEWER).json()
+    assert h["versions"] == [] and h["runs"] == [] and h["current_version_id"] is None
+    assert c.get("/api/timetable", headers=VIEWER).json()["detail"]["code"] == "no_schedule"
+    with SessionLocal() as db:
+        assert db.query(models.ScheduleEntry).count() == 0 and db.query(models.ScheduleRun).count() == 0
+        assert db.query(models.Teacher).count() > 0                      # the data itself is kept
+        assert db.get(models.ShareLink, link["id"]).revoked_at is not None  # a link pinned to a deleted version is revoked
+        assert db.query(models.AuditLog).filter(models.AuditLog.action == "schedule.clear_all").count() == 1
+    # a new timetable can be generated and confirmed afterwards
+    sid3 = gen(c, random_seed=3)
+    assert c.post("/api/versions/adopt", json={"run_id": sid3}, headers=ADMIN).status_code == 201

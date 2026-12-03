@@ -1,7 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Megaphone, Menu, PanelLeftClose, PanelLeftOpen, QrCode, Settings, ShieldCheck, UserCog } from "lucide-react";
-import { useUnseenUpdate } from "../lib/changelog";
-import UpdateBanner from "./UpdateBanner";
+import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, GraduationCap, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, QrCode, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
@@ -32,16 +30,10 @@ const NAV: NavItem[] = [
   { to: "/data", label: "จัดการข้อมูล", short: "ข้อมูล", en: "Data", icon: Database, group: "ข้อมูลเพิ่มเติม" },
   { to: "/students", label: "นักเรียนรายบุคคล", short: "นักเรียน", en: "Students", icon: GraduationCap, group: "ข้อมูลเพิ่มเติม" },
   { to: "/users", label: "ผู้ใช้งาน", short: "ผู้ใช้", en: "Users", icon: UserCog, admin: true, group: "ระบบ" },
-  { to: "/changelog", label: "Log อัปเดต", short: "อัปเดต", en: "Updates", icon: Megaphone, group: "ระบบ" },
 ];
 const SIDEBAR_KEY = "nextclass.sidebar";
 function readSidebar(): boolean | null {
   try { const v = localStorage.getItem(SIDEBAR_KEY); return v === null ? null : v === "collapsed"; } catch { return null; }
-}
-
-/** Small dot: a new version whose update log this browser has not opened yet. */
-function UnseenDot({ className }: { className?: string }) {
-  return <span className={cn("absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white", className)} aria-label="มีอัปเดตใหม่" />;
 }
 
 function ApiStatus() {
@@ -79,7 +71,6 @@ export default function Layout({ children }: { children: ReactNode }) {
   const setCollapsed = (v: boolean) => { setCollapsedState(v); try { localStorage.setItem(SIDEBAR_KEY, v ? "collapsed" : "open"); } catch { /* private mode */ } };
   const [more, setMore] = useState(false);
   const isCollapsed = collapsed ?? tablet;
-  const unseen = useUnseenUpdate();
   const nav = NAV.filter((n) => !n.admin || perms.isAdmin || !perms.loaded);
   useEffect(() => setMore(false), [loc.pathname]);
   const primary = nav.filter((n) => n.mobile);
@@ -112,7 +103,6 @@ export default function Layout({ children }: { children: ReactNode }) {
                       : <Icon size={18} className="relative shrink-0" />}
                     {step && isCollapsed && <span className="absolute left-3 top-1 grid h-4 w-4 place-items-center rounded-full bg-sage-600 text-[9px] font-bold text-white">{step}</span>}
                     {!isCollapsed && <><span className="relative flex-1">{label}</span><span className="nav-en-hint relative text-[10px] font-medium text-ink-300">{en}</span></>}
-                    {to === "/changelog" && unseen && <UnseenDot className={isCollapsed ? "right-5 top-2" : "right-2 top-1/2 -translate-y-1/2"} />}
                   </>
                 )}
               </NavLink>
@@ -142,7 +132,6 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main className="px-4 pb-40 pt-6 sm:px-6 md:px-8 md:pb-24 print:p-0">
         <AnimatePresence mode="wait">
           <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-            <UpdateBanner />
             {children}
           </motion.div>
         </AnimatePresence>
@@ -162,7 +151,6 @@ export default function Layout({ children }: { children: ReactNode }) {
           <button onClick={() => setMore(true)} className={cn("relative flex flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-semibold",
             rest.some((n) => loc.pathname.startsWith(n.to)) ? "bg-sage-100 text-sage-800" : "text-ink-500")} aria-label="เมนูเพิ่มเติม">
             <Menu size={19} /> เพิ่มเติม
-            {unseen && <UnseenDot className="right-[30%] top-1.5" />}
           </button>
         </div>
       </nav>
@@ -196,7 +184,6 @@ export default function Layout({ children }: { children: ReactNode }) {
 export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }) {
   const online = useOnline();
   const loc = useLocation();
-  const unseen = useUnseenUpdate();
   return (
     <NongTimeProvider>
     <div className="min-h-screen">
@@ -205,12 +192,8 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
         <div className="glass flex items-center justify-between gap-2 px-4 py-3">
           <Logo compact />
           <nav className="flex items-center gap-1 text-sm font-semibold" aria-label="เมนูหลัก">
-            <NavLink to="/" end className={({ isActive }) => cn("hidden rounded-2xl px-3 py-1.5 sm:block", isActive || !["/account", "/changelog"].includes(loc.pathname) ? "bg-sage-100 text-sage-800" : "text-ink-500 hover:bg-white/70")}>
+            <NavLink to="/" end className={({ isActive }) => cn("hidden rounded-2xl px-3 py-1.5 sm:block", isActive || !["/account"].includes(loc.pathname) ? "bg-sage-100 text-sage-800" : "text-ink-500 hover:bg-white/70")}>
               {me.role === "teacher" ? "ตารางสอนของฉัน" : "ตารางเรียนของฉัน"}
-            </NavLink>
-            <NavLink to="/changelog" title="Log อัปเดต" className={({ isActive }) => cn("relative flex items-center gap-1.5 rounded-2xl px-2.5 py-1.5 sm:px-3", isActive ? "bg-sage-100 text-sage-800" : "text-ink-500 hover:bg-white/70")}>
-              <Megaphone size={15} /><span className="hidden lg:inline">Log อัปเดต</span>
-              {unseen && <UnseenDot />}
             </NavLink>
             <PrefToggles />
             <UserMenu />
@@ -218,7 +201,7 @@ export function PersonalLayout({ me, children }: { me: Me; children: ReactNode }
         </div>
         {!online && <div className="mt-2"><OfflineBanner /></div>}
       </header>
-      <main className="px-4 pb-24 pt-6 sm:px-6 md:px-8 print:p-0"><UpdateBanner />{children}</main>
+      <main className="px-4 pb-24 pt-6 sm:px-6 md:px-8 print:p-0">{children}</main>
       {/* น้องไทม์ AI: answers only from this account's own timetable (enforced by the backend) */}
       <NongTimeWidget personal />
     </div>

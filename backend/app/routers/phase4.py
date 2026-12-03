@@ -369,6 +369,58 @@ def compare(a: int, b: int, db: Session = Depends(get_db), user: User = Depends(
             "same_snapshot": va.run_id == vb.run_id}
 
 
+# ------------------------------------------------------------------------------------------- clear everything
+CLEAR_PHRASE = "ล้างทั้งหมด"
+
+
+def _clear_counts(db: Session) -> dict[str, int]:
+    from sqlalchemy import func
+
+    n = lambda model, *where: db.scalar(select(func.count()).select_from(model).where(*where)) or 0  # noqa: E731
+    pinned = [x for x in db.scalars(select(models.ShareLink).where(models.ShareLink.pinned_version_id.is_not(None))).all()
+              if _link_state(x) == "active"]
+    return {"runs": n(models.ScheduleRun), "entries": n(models.ScheduleEntry), "versions": n(models.ScheduleVersion),
+            "proposals": n(models.ScheduleProposal), "pinned_links": len(pinned),
+            "running": n(models.ScheduleRun, models.ScheduleRun.state.in_(["queued", "running"]))}
+
+
+@router.get("/history/clear-preview")
+def clear_preview(db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """What “ล้างตารางและเวอร์ชันทั้งหมด” would delete (shown in the confirmation dialog) and the phrase to type."""
+    return {**_clear_counts(db), "phrase": CLEAR_PHRASE}
+
+
+class ClearRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: str = Field(..., max_length=40, description="must equal the phrase from /history/clear-preview")
+
+
+@router.post("/history/clear")
+def clear_all(req: ClearRequest, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Delete EVERY timetable and version (Admin, typed confirmation, cannot be undone): all generated timetables and their
+    lessons, all versions, and the AI/manual proposals built on them. QR links pinned to a version are revoked.
+    The data (teachers, subjects, rooms, groups, time slots, assignments, rules), the audit log, accounts, change requests and
+    leave records are kept. Refused while a timetable is still being solved."""
+    from sqlalchemy import delete
+
+    if req.confirm.strip() != CLEAR_PHRASE:
+        raise HTTPException(400, {"code": "confirm_required", "message": f"พิมพ์คำว่า “{CLEAR_PHRASE}” เพื่อยืนยัน"})
+    counts = _clear_counts(db)
+    if counts["running"]:
+        raise HTTPException(409, {"code": "solving", "message": f"มี {counts['running']} ตารางที่กำลังคำนวณอยู่ — รอให้เสร็จหรือกดยกเลิกก่อน"})
+    now = _now()
+    for link in db.scalars(select(models.ShareLink).where(models.ShareLink.pinned_version_id.is_not(None))).all():
+        if _link_state(link) == "active":
+            link.revoked_at, link.revoked_by = now, user.name
+    db.execute(delete(models.ScheduleEntry))
+    db.execute(delete(models.ScheduleProposal))
+    db.execute(delete(models.ScheduleVersion))
+    db.execute(delete(models.ScheduleRun))
+    audit(db, user, "schedule.clear_all", entity_type="schedule", details={k: v for k, v in counts.items() if k != "running"}, commit=False)
+    db.commit()
+    return {"cleared": {k: v for k, v in counts.items() if k != "running"}}
+
+
 @router.get("/history/{vid}")
 def history_detail(vid: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     v = db.get(models.ScheduleVersion, vid)

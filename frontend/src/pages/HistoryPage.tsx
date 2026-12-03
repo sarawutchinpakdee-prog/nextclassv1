@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import ClearAllDialog from "../components/ClearAllDialog";
 import { ApiErrorState, ConfirmDialog, EmptyState, Modal, PageSkeleton } from "../components/states";
 import { Card, CardHeader, PageHeader, Toast } from "../components/ui";
 import { api } from "../lib/api";
@@ -23,6 +24,7 @@ export default function HistoryPage() {
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "restore" | "undo" | "adopt" | "delete_version" | "delete_run"; v?: HistVersion; runId?: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const fail = (e: unknown) => setToast({ kind: "error", message: e instanceof Error ? e.message : String(e) });
 
@@ -65,6 +67,7 @@ export default function HistoryPage() {
       <PageHeader title="ขั้นที่ 3 · ยืนยันตารางและเวอร์ชัน" subtitle="ตรวจตารางที่สร้างเสร็จแล้วกด “ใช้เป็นตารางปัจจุบัน” · ทุกการเปลี่ยนแปลงถูกเก็บเป็นเวอร์ชัน ย้อนกลับได้เสมอ"
         actions={<>
           <button className="btn-ghost" onClick={reload} disabled={loading}><RefreshCw size={16} className={loading ? "animate-spin" : ""} /> รีเฟรช</button>
+          {perms.restore_version && <button className="btn-ghost text-rose-700" onClick={() => setClearing(true)} title="ลบตารางและเวอร์ชันทั้งหมด (กู้คืนไม่ได้)"><Trash2 size={16} /> ล้างตารางและเวอร์ชันทั้งหมด</button>}
           {perms.restore_version && <button className="btn-ghost" disabled={!data.can_undo} onClick={() => setConfirm({ kind: "undo" })} title={data.can_undo ? "ย้อนการเปลี่ยนแปลงล่าสุด" : "ไม่มีเวอร์ชันก่อนหน้า"}><Undo2 size={16} /> Undo ล่าสุด</button>}
         </>} />
 
@@ -177,6 +180,8 @@ export default function HistoryPage() {
           </ul>
         ) : confirm?.kind === "undo" ? "ระบบจะสร้างเวอร์ชันใหม่ที่มีเนื้อหาเหมือนเวอร์ชันก่อนการเปลี่ยนแปลงล่าสุด (ไม่ลบเวอร์ชันใด)"
           : "ตารางนี้ผ่านการตรวจซ้ำแล้ว จะถูกบันทึกเป็นเวอร์ชันใหม่ในประวัติ"} />
+      <ClearAllDialog open={clearing} onClose={() => setClearing(false)}
+        onDone={(message) => { setToast({ kind: "success", message }); setPick([]); void reload(); }} />
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>
   );
