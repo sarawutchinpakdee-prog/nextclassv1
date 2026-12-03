@@ -170,9 +170,16 @@ export function AdminSubstitutions() {
   const fail = (e: unknown) => setToast({ kind: "error", message: errText(e) });
   return (
     <div className="space-y-4">
-      {data && <LeaveForm teachers={data.teachers} periods={data.periods} onCreated={(l) => ok(l.substitutions.length
+      {data && <LeaveForm teachers={data.teachers} periods={data.periods} onCreated={(l) => ok((l.substitutions.length
         ? `บันทึกครูลาแล้ว มี ${l.substitutions.length} คาบที่ต้องหาครูสอนแทน`
-        : "บันทึกครูลาแล้ว (วันนั้นครูไม่มีคาบสอน)")} />}
+        : "บันทึกครูลาแล้ว (วันนั้นครูไม่มีคาบสอน)")
+        + (l.reopened?.length ? ` · ครูคนนี้เคยรับสอนแทน ${l.reopened.length} คาบในเวลานั้น ระบบเปิดให้หาครูใหม่แล้ว` : ""))} />}
+      {!!data?.conflicts && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span>{`มีการสอนแทน ${data.conflicts} คาบที่ชนกับตารางปัจจุบัน (ตารางถูกแก้หลังจัดครูสอนแทน) กรุณาตรวจรายการที่มีป้ายสีแดงแล้วเปลี่ยนครูสอนแทน`}</span>
+        </div>
+      )}
       {error ? <div className="text-sm text-rose-600">{error}</div> : loading && !data ? <Loader2 size={18} className="animate-spin text-ink-400" /> :
         !data?.leaves.length ? <EmptyState icon={CalendarX2} title="ยังไม่มีรายการครูลา" body="บันทึกครูลาด้านบน ระบบจะแนะนำครูที่ว่างให้สอนแทน" /> : (
           <ul className="space-y-3">
@@ -195,6 +202,7 @@ export function AdminSubstitutions() {
                         <span className="w-16 font-semibold text-ink-700">{`คาบ ${s.period}`}</span>
                         <span className="font-semibold text-ink-900" data-no-i18n>{s.subject_name}</span>
                         <span className="text-xs text-ink-500" data-no-i18n>{s.class_name} · {s.room_name}</span>
+                        {s.conflict && <span className="chip bg-rose-50 text-rose-700" title={s.conflict}><AlertTriangle size={12} /> {s.conflict}</span>}
                         <span className="ml-auto flex items-center gap-2">
                           {s.status === "confirmed" ? <>
                             <span className="chip bg-sky-50 text-sky-800"><Users size={12} /> <span data-no-i18n>{s.substitute_teacher_name}</span></span>

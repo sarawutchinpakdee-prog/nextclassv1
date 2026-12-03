@@ -72,9 +72,11 @@ def leaves(start: date | None = None, end: date | None = None, db: Session = Dep
         for s in db.scalars(select(models.Substitution).where(models.Substitution.leave_id.in_([r.id for r in rows]))).all():
             by_leave.setdefault(s.leave_id, []).append(s)
     lk = load_lookups(db)
-    out = [subs.leave_dict(r, by_leave.get(r.id, []), lk) for r in rows]
+    bad = subs.conflicts(db, [s for ss in by_leave.values() for s in ss])
+    out = [subs.leave_dict(r, by_leave.get(r.id, []), lk, bad) for r in rows]
     return {"start": start, "end": end, "today": subs.today(), "leaves": out,
             "open": sum(x["open"] for x in out if x["status"] == "active"),
+            "conflicts": sum(x["conflicts"] for x in out if x["status"] == "active"),
             "teachers": [{"id": t.teacher_id, "name": t.name} for t in sorted(lk.teachers.values(), key=lambda t: t.name)],
             "periods": lk.periods}
 
@@ -85,8 +87,8 @@ def create_leave(body: LeaveBody, db: Session = Depends(get_db), user: User = De
         lv = subs.create_leave(db, user, body.teacher_id, body.date, body.periods, body.reason)
     except ProposalError as exc:
         raise _err(exc) from None
-    rows = db.scalars(select(models.Substitution).where(models.Substitution.leave_id == lv.id)).all()
-    return subs.leave_dict(lv, list(rows), load_lookups(db))
+    rows = list(db.scalars(select(models.Substitution).where(models.Substitution.leave_id == lv.id)).all())
+    return subs.leave_dict(lv, rows, load_lookups(db), subs.conflicts(db, rows))
 
 
 @router.post("/leaves/{lid}/cancel")
@@ -107,15 +109,18 @@ def mine(start: date | None = None, end: date | None = None, db: Session = Depen
          user: User = Depends(current_account)) -> dict[str, Any]:
     start, end = _range(start, end, 0, 13)
     lk = load_lookups(db)
+    rows = subs.visible(db, user, start, end)
+    bad = subs.conflicts(db, rows) if user.is_staff else {}
     return {"start": start, "end": end, "today": subs.today(),
-            "substitutions": [subs.sub_dict(s, lk) for s in subs.visible(db, user, start, end)]}
+            "substitutions": [subs.sub_dict(s, lk, bad.get(s.id)) for s in rows]}
 
 
 @router.get("/{sid}/suggestions")
 def suggestions(sid: int, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
     s = _sub(db, sid)
     try:
-        return {"substitution": subs.sub_dict(s, load_lookups(db)), "candidates": subs.suggestions(db, s)}
+        return {"substitution": subs.sub_dict(s, load_lookups(db), subs.conflicts(db, [s]).get(s.id)),
+                "candidates": subs.suggestions(db, s)}
     except ProposalError as exc:
         raise _err(exc) from None
 

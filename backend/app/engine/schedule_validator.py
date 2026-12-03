@@ -124,16 +124,37 @@ def validate_schedule(p: Problem, entries: list[dict[str, Any]], *, allow_genera
                         {"room": room.id, "subject": subj.id, "required_type": req, "room_type": room.type},
                         [e], e.get("day"), e.get("period"))
 
-    # H01 / H02 / H03 collisions
+    # H01 / H02 / H03 collisions. Lessons are grouped by WHEN they happen (day + period), not by slot id, so two
+    # slot ids for the same day and period can never hide a double booking. Distinct periods whose clock times
+    # overlap (e.g. 08:30–09:30 and 09:00–10:00) also count as the same time.
+    def when(e: dict[str, Any]) -> tuple:
+        s = teaching.get(e["slot_id"])
+        return (s.day, s.period) if s else (e.get("day"), e.get("period"))
+
+    overlapping: set[frozenset] = set()
+    for a in p.slots:
+        for b in p.slots:
+            if a.day == b.day and a.period < b.period and a.start and a.end and b.start and b.end \
+                    and a.start < b.end and b.start < a.end:
+                overlapping.add(frozenset({(a.day, a.period), (b.day, b.period)}))
     for cid, key, label in (("H01", "teacher_id", "ครู"), ("H02", "room_id", "ห้อง"), ("H03", "class_id", "กลุ่ม")):
         buckets: dict[tuple, list] = defaultdict(list)
         for e in entries:
-            buckets[(e[key], e["slot_id"])].append(e)
+            buckets[(e[key], *when(e))].append(e)
         checked[cid] += len(buckets)
-        for (ent, sid), es in buckets.items():
+        for (ent, day, period), es in buckets.items():
             if len(es) > 1:
+                sid = es[0]["slot_id"]
                 add(cid, f"{label} {ent} ถูกจัด {len(es)} รายการในคาบ {sid}", {key.replace("_id", ""): ent, "slot": sid},
-                    es, es[0].get("day"), es[0].get("period"))
+                    es, day, period)
+        if overlapping:
+            for pair in overlapping:
+                (d1, p1), (d2, p2) = sorted(pair)
+                for ent in {k[0] for k in buckets}:
+                    a_es, b_es = buckets.get((ent, d1, p1)), buckets.get((ent, d2, p2))
+                    if a_es and b_es:
+                        add(cid, f"{label} {ent} ถูกจัดในคาบ {p1} และคาบ {p2} วัน {d1} ซึ่งเวลาซ้อนกัน",
+                            {key.replace("_id", ""): ent, "slot": a_es[0]["slot_id"]}, a_es + b_es, d1, p1)
 
     # H06 hours
     per_assign: Counter[str] = Counter(e["assignment_id"] for e in entries)

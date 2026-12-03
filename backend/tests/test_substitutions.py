@@ -110,3 +110,87 @@ def test_leave_validation_and_permissions(world):
     assert c.post("/api/substitutions/leaves", json={"teacher_id": "T1", "date": monday.isoformat()}, headers=t1).status_code == 403
     lst = c.get("/api/substitutions/leaves", headers=adm).json()
     assert len(lst["leaves"]) == 2 and {t["id"] for t in lst["teachers"]} == {"T1", "T2", "T3"}
+
+
+# ---------------------------------------------------------------- timetable changes after substitutions exist
+def _move(c, adm, e):
+    """Move lesson e to any conflict-free period (move or swap) with a manual edit. Returns the new slot or None."""
+    tt = c.get("/api/timetable", headers=adm).json()
+    t = c.post("/api/manual-edit/targets", json={"entry_id": e["id"]}, headers=adm).json()["slots"]
+    for sid, info in t.items():
+        if info.get("status") != "ok":
+            continue
+        pl = [{"entry_id": e["id"], "slot_id": sid, "room_id": info["room_id"]}]
+        if info["mode"] == "swap":
+            partner = next(x for x in tt["entries"] if x["id"] == info["partner"])
+            pl.append({"entry_id": partner["id"], "slot_id": e["slot_id"]})
+        r = c.post("/api/manual-edit/apply", json={"placements": pl, "base_version_id": tt["version_id"]}, headers=adm)
+        assert r.status_code == 201, r.text
+        return sid
+    return None
+
+
+def _leave(c, adm, lid):
+    return next(x for x in c.get("/api/substitutions/leaves", headers=adm).json()["leaves"] if x["id"] == lid)
+
+
+def test_substitutions_follow_a_timetable_change(world):
+    c, adm, _, _ = world
+    tt = c.get("/api/timetable", headers=adm).json()["entries"]
+    def movable(x):
+        t = c.post("/api/manual-edit/targets", json={"entry_id": x["id"]}, headers=adm).json()["slots"]
+        return any(v.get("status") == "ok" for v in t.values())
+    e = next((x for x in tt if movable(x)), None)
+    if e is None:
+        pytest.skip("no conflict-free move in this solution")
+    teacher = e["teacher_id"]
+    day_idx = {"MON": 0, "TUE": 1}[e["day"]]
+    on = _next(day_idx)
+    lv = c.post("/api/substitutions/leaves", json={"teacher_id": teacher, "date": on.isoformat()}, headers=adm).json()
+    sub = next(s for s in lv["substitutions"] if s["entry_id"] == e["id"])
+    sug = c.get(f"/api/substitutions/{sub['id']}/suggestions", headers=adm).json()["candidates"]
+    if sug:
+        assert c.post(f"/api/substitutions/{sub['id']}/assign", json={"teacher_id": sug[0]["teacher_id"]}, headers=adm).status_code == 200
+    other_open = [s["id"] for s in lv["substitutions"] if s["id"] != sub["id"]]
+
+    new_slot = _move(c, adm, e)
+    if new_slot is None:
+        pytest.skip("no conflict-free move for this lesson in this solution")
+    after = _leave(c, adm, lv["id"])
+    new_tt = c.get("/api/timetable", headers=adm).json()["entries"]
+    want = {x["id"] for x in new_tt if x["teacher_id"] == teacher and x["day"] == e["day"]}
+    live = [s for s in after["substitutions"] if s["status"] != "cancelled"]
+    # every lesson of the teacher on the leave day has a slot (new ones were added) ...
+    assert want <= {s["entry_id"] for s in live}
+    old = next(s for s in after["substitutions"] if s["id"] == sub["id"])
+    if sug:
+        # ... a confirmed substitute is never dropped silently: it stays, flagged as a conflict
+        assert old["status"] == "confirmed" and old["conflict"] and "ย้าย" in old["conflict"]
+        assert after["conflicts"] >= 1
+    else:
+        assert old["status"] == "cancelled"     # an open slot whose lesson moved away is cancelled
+    for s in after["substitutions"]:            # open slots of lessons that did not move are untouched
+        if s["id"] in other_open and s["entry_id"] in want:
+            assert s["status"] != "cancelled"
+
+
+def test_teacher_going_on_leave_stops_covering(world):
+    c, adm, _, _ = world
+    tt = c.get("/api/timetable", headers=adm).json()["entries"]
+    for day, idx in (("MON", 0), ("TUE", 1)):
+        on = _next(idx)
+        lv = c.post("/api/substitutions/leaves", json={"teacher_id": "T1", "date": on.isoformat()}, headers=adm).json()
+        for s in lv["substitutions"]:
+            sug = c.get(f"/api/substitutions/{s['id']}/suggestions", headers=adm).json()["candidates"]
+            if not sug:
+                continue
+            cover = sug[0]["teacher_id"]
+            assert c.post(f"/api/substitutions/{s['id']}/assign", json={"teacher_id": cover}, headers=adm).status_code == 200
+            r = c.post("/api/substitutions/leaves", json={"teacher_id": cover, "date": on.isoformat(), "periods": [s["period"]]},
+                       headers=adm)
+            assert r.status_code == 201, r.text
+            assert s["id"] in r.json()["reopened"]
+            back = next(x for x in _leave(c, adm, lv["id"])["substitutions"] if x["id"] == s["id"])
+            assert back["status"] == "open" and back["substitute_teacher_id"] is None
+            return
+    pytest.skip("nobody free to cover T1 in this solution")

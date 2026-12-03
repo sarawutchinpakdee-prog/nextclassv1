@@ -394,12 +394,24 @@ def cross_validate(data: dict[str, list[dict[str, Any]]], report: Report) -> Non
         items.sort(key=lambda x: x["start_time"])
         for a, b in zip(items, items[1:]):
             if b["start_time"] < a["end_time"]:
-                report.add("warning", "slot_overlap", "timeslots",
-                           f"{day} คาบ {a.get('period')} ({a['start_time']}–{a['end_time']}) ซ้อนกับคาบ {b.get('period')} ({b['start_time']}–{b['end_time']})",
+                # Two TEACHING periods at the same time would let a teacher, room or group be booked twice at once
+                # -> error. An overlap that involves a break/activity slot stays a warning.
+                both_class = all((x.get("slot_type") or "class") == "class" for x in (a, b))
+                report.add("error" if both_class else "warning", "slot_overlap", "timeslots",
+                           f"{day} คาบ {a.get('period')} ({a['start_time']}–{a['end_time']}) ซ้อนกับคาบ {b.get('period')} ({b['start_time']}–{b['end_time']})"
+                           + (" — คาบเรียนสองคาบเวลาซ้อนกันทำให้ครู/ห้อง/กลุ่มเรียนถูกจัดชนกันได้" if both_class else ""),
                            row=b["_line"], column="start_time")
         periods = sorted(s["period"] for s in items if s.get("period") is not None)
         if periods and periods != list(range(periods[0], periods[0] + len(periods))):
             report.add("info", "period_gap", "timeslots", f"วัน {day} มีลำดับคาบไม่ต่อเนื่อง: {periods}")
+    seen_dp: dict[tuple, dict] = {}
+    for s in class_slots:
+        if s.get("day") and s.get("period") is not None:
+            first = seen_dp.setdefault((s["day"], s["period"]), s)
+            if first is not s:
+                report.add("error", "slot_duplicate_period", "timeslots",
+                           f"วัน {s['day']} คาบ {s['period']} มีซ้ำ 2 แถว ({first['slot_id']} และ {s['slot_id']}) — คาบเรียนเดียวกันต้องมีแถวเดียว",
+                           row=s["_line"], column="period", value=s["slot_id"])
     if slots:
         counts = Counter(s["day"] for s in class_slots if s.get("day"))
         if len(set(counts.values())) > 1:

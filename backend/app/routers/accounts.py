@@ -312,21 +312,29 @@ def update_user(uid: int, req: UserUpdate, db: Session = Depends(get_db), user: 
 
 class ResetPassword(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    password: str | None = Field(None, max_length=256, description="New temporary password; empty = generate one")
+    password: str | None = Field(None, max_length=256, description="New password set by the Admin; empty = generate one")
+    must_change: bool = Field(True, description="The user must choose their own password at the next login")
 
 
 @router.post("/users/{uid}/reset-password")
 def reset_password(uid: int, req: ResetPassword | None = None, db: Session = Depends(get_db),
                    user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Admin sets a new password for another account: a generated one (shown once) or one the Admin types.
+    The old password stops working, every login of that account is signed out and a lock is cleared.
+    A generated password is always temporary (must be changed at the next login)."""
     acc = _get(db, uid)
-    generated = not (req and req.password)
+    if acc.id == user.account_id:
+        raise _err(409, "own_account", "เปลี่ยนรหัสผ่านของตัวเองที่เมนู \"บัญชีของฉัน\" (ต้องยืนยันรหัสผ่านปัจจุบัน)")
+    req = req or ResetPassword()
+    generated = not req.password
     password = generate_password() if generated else req.password
+    must_change = True if generated else req.must_change
     try:
-        set_password(acc, password, must_change=True)
+        set_password(acc, password, must_change=must_change)
     except PasswordError as e:
         raise _err(422, "weak_password", str(e))
     audit(db, user, "user.reset_password", entity_type="user_account", entity_id=acc.id,
-          details={"username": acc.username}, commit=False)
+          details={"username": acc.username, "generated": generated, "must_change": must_change}, commit=False)
     db.commit()
     return {"user": _account(acc, db), "temporary_password": password if generated else None}
 

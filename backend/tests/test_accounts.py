@@ -226,6 +226,47 @@ def test_user_management_is_admin_only_and_safe(client, anon):
     assert STRONG not in str(log) and ttemp not in str(log)
 
 
+@pytest.mark.integration
+def test_admin_sets_a_users_password(client, anon):
+    """Admin can type a new password for another account (not only generate one), choose whether it must be
+    changed at the next login, and cannot use this to bypass their own current-password check."""
+    tok = make_admin(client, anon)
+    adm = bearer(tok)
+    r = anon.post("/api/users", json={"username": "office1", "display_name": "ธุรการ", "role": "viewer"}, headers=adm).json()
+    uid, temp = r["user"]["id"], r["temporary_password"]
+    old = login(anon, "office1", temp)["access_token"]
+    chosen = "Mango-desk-42"
+
+    # typed password, user may keep it -> no forced change, old login token revoked, lock cleared
+    r = anon.post(f"/api/users/{uid}/reset-password", json={"password": chosen, "must_change": False}, headers=adm)
+    assert r.status_code == 200, r.text
+    assert r.json()["temporary_password"] is None and r.json()["user"]["must_change_password"] is False
+    assert anon.get("/api/auth/me", headers=bearer(old)).status_code == 401
+    login(anon, "office1", temp, status=401)
+    me = login(anon, "office1", chosen)["me"]
+    assert me["must_change_password"] is False
+
+    # typed password that must be changed at the next login
+    r = anon.post(f"/api/users/{uid}/reset-password", json={"password": "Pear-chair-77", "must_change": True}, headers=adm).json()
+    assert r["user"]["must_change_password"] is True
+    # a generated password is always temporary, even if must_change=False is sent
+    r = anon.post(f"/api/users/{uid}/reset-password", json={"must_change": False}, headers=adm).json()
+    assert r["temporary_password"] and r["user"]["must_change_password"] is True
+
+    # weak password refused, own account refused (use change-password with the current password instead)
+    bad = anon.post(f"/api/users/{uid}/reset-password", json={"password": "12345678"}, headers=adm)
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "weak_password"
+    me_id = anon.get("/api/auth/me", headers=adm).json()["account_id"]
+    own = anon.post(f"/api/users/{me_id}/reset-password", json={"password": chosen}, headers=adm)
+    assert own.status_code == 409 and own.json()["detail"]["code"] == "own_account"
+
+    # not an Admin -> refused; the audit log never contains the passwords
+    vtok = login(anon, "office1", r["temporary_password"])["access_token"]
+    assert anon.post(f"/api/users/{me_id}/reset-password", json={}, headers=bearer(vtok)).status_code == 403
+    log = str(anon.get("/api/audit", headers=adm).json())
+    assert "user.reset_password" in log and chosen not in log and "Pear-chair-77" not in log
+
+
 # ======================================================================== teacher / student scope
 @pytest.mark.integration
 @pytest.mark.solver

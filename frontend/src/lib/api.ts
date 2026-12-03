@@ -111,7 +111,9 @@ export const api = {
     request<{ user: Account; temporary_password: string | null }>("/users", json(body)),
   updateUser: (id: number, body: Partial<{ display_name: string; role: Role; teacher_id: string | null; class_id: string | null; active: boolean }>) =>
     request<Account>(`/users/${id}`, json(body, "PATCH")),
-  resetPassword: (id: number) => request<{ user: Account; temporary_password: string | null }>(`/users/${id}/reset-password`, json({})),
+  /** Admin sets another account's password: no body = generate a temporary one (shown once). */
+  resetPassword: (id: number, body: { password?: string; must_change?: boolean } = {}) =>
+    request<{ user: Account; temporary_password: string | null }>(`/users/${id}/reset-password`, json(body)),
   unlockUser: (id: number) => request<Account>(`/users/${id}/unlock`, { method: "POST" }),
   // ---- Phase 3
   me: () => request<Me>("/auth/me"),

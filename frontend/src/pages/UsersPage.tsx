@@ -60,7 +60,10 @@ export default function UsersPage() {
   const [secret, setSecret] = useState<{ username: string; password: string } | null>(null);
   const [edit, setEdit] = useState<Account | null>(null);
   const [editForm, setEditForm] = useState<FormState>(EMPTY);
-  const [confirm, setConfirm] = useState<{ kind: "reset" | "toggle"; acc: Account } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "toggle"; acc: Account } | null>(null);
+  const [reset, setReset] = useState<Account | null>(null);
+  const [resetForm, setResetForm] = useState({ mode: "generate" as "generate" | "manual", password: "", confirm: "", mustChange: true });
+  const [showResetPw, setShowResetPw] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [q, setQ] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -99,17 +102,37 @@ export default function UsersPage() {
       await users.reload();
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
+  function openReset(a: Account) {
+    setReset(a);
+    setResetForm({ mode: "generate", password: "", confirm: "", mustChange: true });
+    setShowResetPw(false);
+  }
+  const resetProblem = resetForm.mode === "manual"
+    ? (resetForm.password.length < 8 ? "รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร"
+      : resetForm.password !== resetForm.confirm ? "รหัสผ่านทั้งสองช่องไม่ตรงกัน" : null)
+    : null;
+  async function doReset() {
+    if (!reset || resetProblem) return;
+    setBusy(true);
+    try {
+      const r = resetForm.mode === "generate"
+        ? await api.resetPassword(reset.id)
+        : await api.resetPassword(reset.id, { password: resetForm.password, must_change: resetForm.mustChange });
+      if (r.temporary_password) setSecret({ username: r.user.username, password: r.temporary_password });
+      else setToast({ kind: "success", message: r.user.must_change_password
+        ? `ตั้งรหัสผ่านใหม่ให้ ${r.user.username} แล้ว (ต้องเปลี่ยนเมื่อเข้าสู่ระบบครั้งถัดไป)`
+        : `ตั้งรหัสผ่านใหม่ให้ ${r.user.username} แล้ว` });
+      setReset(null);
+      setResetForm({ mode: "generate", password: "", confirm: "", mustChange: true });
+      await users.reload();
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  }
   async function doConfirm() {
     if (!confirm) return;
     setBusy(true);
     try {
-      if (confirm.kind === "reset") {
-        const r = await api.resetPassword(confirm.acc.id);
-        if (r.temporary_password) setSecret({ username: r.user.username, password: r.temporary_password });
-      } else {
-        await api.updateUser(confirm.acc.id, { active: !confirm.acc.active });
-        setToast({ kind: "success", message: confirm.acc.active ? `ปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` : `เปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` });
-      }
+      await api.updateUser(confirm.acc.id, { active: !confirm.acc.active });
+      setToast({ kind: "success", message: confirm.acc.active ? `ปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` : `เปิดใช้งานบัญชี ${confirm.acc.username} แล้ว` });
       setConfirm(null);
       await users.reload();
     } catch (e) { fail(e); setConfirm(null); } finally { setBusy(false); }
@@ -188,7 +211,9 @@ export default function UsersPage() {
                         <td className="whitespace-nowrap text-right">
                           <button className="rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="แก้ไข" aria-label={`แก้ไข ${u.username}`}
                             onClick={() => { setEdit(u); setEditForm({ username: u.username, display_name: u.display_name, role: u.role, teacher_id: u.teacher_id ?? "", class_id: u.class_id ?? "", password: "" }); }}><Pencil size={15} /></button>
-                          <button className="rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="รีเซ็ตรหัสผ่าน" aria-label={`รีเซ็ตรหัสผ่าน ${u.username}`} onClick={() => setConfirm({ kind: "reset", acc: u })}><KeyRound size={15} /></button>
+                          {u.id === me?.account_id
+                            ? <Link to="/account" className="inline-block rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="เปลี่ยนรหัสผ่านของฉัน" aria-label="เปลี่ยนรหัสผ่านของฉัน"><KeyRound size={15} /></Link>
+                            : <button className="rounded-lg p-1.5 text-ink-500 hover:bg-sage-50" title="ตั้ง/รีเซ็ตรหัสผ่าน" aria-label={`รีเซ็ตรหัสผ่าน ${u.username}`} onClick={() => openReset(u)}><KeyRound size={15} /></button>}
                           {u.locked && <button className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50" title="ปลดล็อก" aria-label={`ปลดล็อก ${u.username}`} onClick={() => unlock(u)}><LockOpen size={15} /></button>}
                           {u.id !== me?.account_id && <button className={cn("rounded-lg p-1.5 hover:bg-rose-50", u.active ? "text-rose-500" : "text-sage-600")} title={u.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                             aria-label={`${u.active ? "ปิดใช้งาน" : "เปิดใช้งาน"} ${u.username}`} onClick={() => setConfirm({ kind: "toggle", acc: u })}><Power size={15} /></button>}
@@ -232,12 +257,50 @@ export default function UsersPage() {
         )}
       </Modal>
 
+      <Modal open={!!reset} onClose={() => setReset(null)} title={`ตั้งรหัสผ่านใหม่ให้ ${reset?.username ?? ""}`}
+        footer={<><button className="btn-ghost" onClick={() => setReset(null)}>ยกเลิก</button>
+          <button className="btn-primary" onClick={doReset} disabled={busy || !!resetProblem} data-reset-submit>
+            {resetForm.mode === "generate" ? "สร้างรหัสผ่านชั่วคราวใหม่" : "บันทึกรหัสผ่านใหม่"}</button></>}>
+        {reset && (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="วิธีตั้งรหัสผ่าน">
+              {(["generate", "manual"] as const).map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={resetForm.mode === m}
+                  onClick={() => setResetForm({ ...resetForm, mode: m, mustChange: m === "generate" ? true : resetForm.mustChange })}
+                  className={cn("chip border px-3 py-1", resetForm.mode === m ? "border-sage-300 bg-sage-100 text-sage-800" : "border-sage-100 bg-white text-ink-500")}>
+                  {m === "generate" ? "ให้ระบบสุ่มรหัสชั่วคราว" : "พิมพ์รหัสผ่านเอง"}</button>
+              ))}
+            </div>
+            {resetForm.mode === "generate" ? (
+              <p className="text-ink-500">ระบบจะสุ่มรหัสผ่านชั่วคราวและแสดงให้ดูครั้งเดียว ผู้ใช้ต้องเปลี่ยนรหัสเมื่อเข้าสู่ระบบครั้งถัดไป</p>
+            ) : (
+              <>
+                <label className="block"><span className="font-semibold text-ink-700">รหัสผ่านใหม่</span>
+                  <div className="relative">
+                    <input className={cn(inputCls, "pr-10")} type={showResetPw ? "text" : "password"} value={resetForm.password} autoComplete="new-password"
+                      name="reset-password" onChange={(e) => setResetForm({ ...resetForm, password: e.target.value })} placeholder="อย่างน้อย 8 ตัวอักษร" />
+                    <button type="button" className="absolute right-2 top-1/2 mt-0.5 -translate-y-1/2 rounded-lg p-1 text-ink-400 hover:text-ink-700"
+                      onClick={() => setShowResetPw(!showResetPw)} aria-label={showResetPw ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}>{showResetPw ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                  </div></label>
+                <label className="block"><span className="font-semibold text-ink-700">ยืนยันรหัสผ่านใหม่</span>
+                  <input className={inputCls} type={showResetPw ? "text" : "password"} value={resetForm.confirm} autoComplete="new-password"
+                    name="reset-password-confirm" onChange={(e) => setResetForm({ ...resetForm, confirm: e.target.value })} /></label>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={resetForm.mustChange} onChange={(e) => setResetForm({ ...resetForm, mustChange: e.target.checked })} />
+                  <span>ให้ผู้ใช้เปลี่ยนรหัสผ่านเองเมื่อเข้าสู่ระบบครั้งถัดไป <span className="text-ink-400">(แนะนำ)</span></span></label>
+                {resetProblem && (resetForm.password || resetForm.confirm) && <p className="text-xs text-rose-600">{resetProblem}</p>}
+              </>
+            )}
+            <p className="text-xs text-ink-400">รหัสเดิมใช้ไม่ได้ทันที ผู้ใช้ถูกออกจากระบบทุกอุปกรณ์ และถ้าบัญชีถูกล็อกอยู่จะปลดล็อกให้ด้วย</p>
+          </div>
+        )}
+      </Modal>
+
       <ConfirmDialog open={!!confirm} busy={busy} onClose={() => setConfirm(null)} onConfirm={doConfirm}
-        danger={confirm?.kind === "toggle" && confirm.acc.active}
-        title={confirm?.kind === "reset" ? "รีเซ็ตรหัสผ่าน" : confirm?.acc.active ? "ปิดใช้งานบัญชี" : "เปิดใช้งานบัญชี"}
-        confirmLabel={confirm?.kind === "reset" ? "สร้างรหัสผ่านชั่วคราวใหม่" : confirm?.acc.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
-        body={confirm?.kind === "reset" ? `สร้างรหัสผ่านชั่วคราวใหม่ให้ ${confirm.acc.username} — รหัสเดิมใช้ไม่ได้ทันที และผู้ใช้ถูกออกจากระบบทุกอุปกรณ์`
-          : confirm?.acc.active ? `${confirm.acc.username} จะเข้าสู่ระบบไม่ได้ (ข้อมูลบัญชียังอยู่ เปิดใช้งานใหม่ได้ภายหลัง)` : `${confirm?.acc.username ?? ""} จะเข้าสู่ระบบได้อีกครั้ง`} />
+        danger={!!confirm?.acc.active}
+        title={confirm?.acc.active ? "ปิดใช้งานบัญชี" : "เปิดใช้งานบัญชี"}
+        confirmLabel={confirm?.acc.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+        body={confirm?.acc.active ? `${confirm.acc.username} จะเข้าสู่ระบบไม่ได้ (ข้อมูลบัญชียังอยู่ เปิดใช้งานใหม่ได้ภายหลัง)` : `${confirm?.acc.username ?? ""} จะเข้าสู่ระบบได้อีกครั้ง`} />
 
       <AnimatePresence>{toast && <Toast {...toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

@@ -167,10 +167,13 @@ export interface Substitution {
   room_id: string; room_name: string; original_teacher_id: string; original_teacher_name: string;
   substitute_teacher_id: string | null; substitute_teacher_name: string | null; status: "open" | "confirmed" | "cancelled";
   note: string | null; confirmed_by: string | null; confirmed_at: string | null;
+  /** set when this substitution no longer fits the current timetable (lesson moved, substitute now busy) */
+  conflict?: string | null;
 }
 export interface Leave {
   id: number; teacher_id: string; teacher_name: string; date: string; day: string; periods: number[] | null; reason: string | null;
   status: "active" | "cancelled"; created_by: string; created_at: string; substitutions: Substitution[]; open: number; confirmed: number;
+  conflicts?: number; reopened?: number[];
 }
-export interface LeaveList { start: string; end: string; today: string; leaves: Leave[]; open: number; teachers: Opt[]; periods: number[] }
+export interface LeaveList { start: string; end: string; today: string; leaves: Leave[]; open: number; conflicts?: number; teachers: Opt[]; periods: number[] }
 export interface SubCandidate { teacher_id: string; teacher_name: string; department: string; score: number; reasons: string[]; day_periods: number; week_substitutions: number; over_weekly_max: boolean }

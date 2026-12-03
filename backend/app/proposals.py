@@ -103,6 +103,11 @@ def _make_current(db: Session, run: models.ScheduleRun, user: User, source: str,
                                total_score=run.total_score, note=note)
     db.add(v)
     db.flush()
+    # date-specific substitutions follow the new weekly timetable (lessons that moved into / out of a leave)
+    from .substitutions import resync_after_timetable_change
+    entries = [{f: getattr(e, f) for f in ENTRY_FIELDS}
+               for e in db.scalars(select(models.ScheduleEntry).where(models.ScheduleEntry.run_id == run.id)).all()]
+    resync_after_timetable_change(db, user, entries)
     return v
 
 
