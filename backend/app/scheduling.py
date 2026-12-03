@@ -171,6 +171,15 @@ def submit(db: Session, cfg: SolverConfig, dataset_id: str) -> models.ScheduleRu
     return run
 
 
+# fallback ladder when the strict options leave no timetable (each step keeps fewer extras)
+_RELAX_STEPS: list[tuple[str, dict[str, Any]]] = [
+    ("ไม่ตรวจความจุห้องเรียนรวม / ไม่บังคับห้ามคาบว่าง / ไม่บังคับบล็อกต่อเนื่อง",
+     {"ignore_joint_capacity": True, "no_student_gaps": False, "subject_blocks": False}),
+    ("ปิดการเรียนรวมอัตโนมัติด้วย",
+     {"ignore_joint_capacity": True, "no_student_gaps": False, "subject_blocks": False, "auto_joint": False}),
+]
+
+
 def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
     db = SessionLocal()
     run = None
@@ -198,6 +207,20 @@ def _execute(run_id: int, hint: list[dict[str, Any]] | None = None) -> None:
 
         try:
             result = solve_by_method(p, cfg, hint=hint, on_solver=_register)
+            # Nothing found: relax the strict extras step by step so a timetable is always produced
+            # (competition use) and say so in the message.
+            if not result.entries and not hint and not _is_cancelled(run_id):
+                for label, upd in _RELAX_STEPS:
+                    if all(getattr(cfg, k) == v for k, v in upd.items()):
+                        continue
+                    cfg2 = cfg.model_copy(update=upd)
+                    p2 = build(db, cfg2, run.constraint_set if run.constraint_set is not None else None)
+                    r2 = solve_by_method(p2, cfg2, hint=None, on_solver=_register)
+                    if r2.entries:
+                        r2.message = f"ตัวเลือกบังคับเดิมจัดไม่ได้ จึงผ่อนปรน ({label}) — {r2.message}"
+                        r2.stats = {**r2.stats, "relaxed": label}
+                        result, cfg, p = r2, cfg2, p2
+                        break
         finally:
             with _lock:
                 _live_solvers.pop(run_id, None)

@@ -18,7 +18,9 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
   const cfg = useAsync(() => api.solverSettings().catch(() => null), []);
   // the solver time starts from the saved default (settings page); the list here only changes this run
   useEffect(() => { if (cfg.data) setLimit(cfg.data.prefs.time_limit_seconds); }, [cfg.data]);
-  const needSettings = !!cfg.data && !cfg.data.configured;
+  // the settings page must be checked and saved before EVERY generation (the flag is cleared when a run starts)
+  const confirmed = localStorage.getItem("nc_settings_confirmed") === "1";
+  const needSettings = !!cfg.data && (!cfg.data.configured || !confirmed);
   const [askBreaks, setAskBreaks] = useState(false);
   const [gen, setGen] = useState<{ id: number; state: string; message?: string | null; elapsed?: number | null; limit?: number | null } | null>(null);
   const [done, setDone] = useState<{ id: number; ok: boolean } | null>(null);
@@ -34,6 +36,7 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
   }, []);
 
   async function generate(opts: { max_consecutive_periods: number; breaks: Record<number, boolean> }) {
+    localStorage.removeItem("nc_settings_confirmed");
     const r = await api.generate(limit ? { time_limit_seconds: limit, ...opts } : { auto_time: true, ...opts });
     setDone(null);
     setGen({ id: r.schedule_id, state: r.state });
@@ -89,7 +92,7 @@ export default function GenerateCard({ ready, blockedReason }: { ready: boolean;
         </div>
       </div>
       {running && <Progress state={gen!.state} elapsed={gen!.elapsed} limit={gen!.limit} />}
-      {needSettings && ready && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">ก่อนสร้างตารางครั้งแรก ต้องไปตรวจและกด “บันทึกการตั้งค่า” ที่หน้า ตั้งค่าการจัดตาราง ก่อน (ทำครั้งเดียว)</p>}
+      {needSettings && ready && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">ก่อนสร้างตารางทุกครั้ง ต้องไปตรวจและกด “บันทึกการตั้งค่า” ที่หน้า ตั้งค่าการจัดตาราง ก่อน</p>}
       {!ready && blockedReason && <p className="mt-3 text-xs font-semibold text-rose-600">{blockedReason}</p>}
       {done?.ok && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sage-50 px-4 py-3 text-sm">

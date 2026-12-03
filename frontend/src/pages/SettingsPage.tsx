@@ -89,6 +89,7 @@ export default function SettingsPage() {
       if (Object.keys(changes).length) await api.setBreaks(changes);
       await api.setSheetSettings({ term: `${term}/${year}`, ...school });
       await api.setSolverSettings(prefs);
+      localStorage.setItem("nc_settings_confirmed", "1");   // lets the next generation start (cleared when it starts)
       touched.clear();
       await Promise.all([solver.reload(), breaks.reload(), sheet.reload()]);
       setToast({ kind: "success", message: "บันทึกการตั้งค่าแล้ว — ไปที่ “ตรวจสอบ → สร้างตาราง” ได้เลย" });
