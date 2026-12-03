@@ -64,7 +64,12 @@ function looksLikeRegistration(firstLine: string): boolean {
   const sep = [",", ";", "\t", "|"].find((c) => firstLine.includes(c));
   if (!sep) return false;
   const hs = new Set(firstLine.split(sep).map((h) => h.replace(/^\uFEFF/, "").trim().toLowerCase().replace(/[\s-]+/g, "_")).filter(Boolean));
-  return (hs.has("group_id") || hs.has("class_id")) && hs.has("subject_id") && !hs.has("teacher_id") && hs.size <= 3;
+  // same rule as the backend adapter: group + subject, plus at most one unknown column; the per-group hours and credit
+  // columns (theory_hours / practice_hours / credit ...) are allowed on top
+  const known = new Set(["group_id", "class_id", "subject_id", "theory", "practice", "theory_hours", "practice_hours", "credit", "credits"]);
+  const other = [...hs].filter((h) => !known.has(h));
+  return (hs.has("group_id") || hs.has("class_id")) && hs.has("subject_id") && !hs.has("teacher_id")
+    && !hs.has("subject_name") && !hs.has("group_name") && other.length <= 1;
 }
 const NOT_INPUT: Record<string, { title: string; text: string }> = {
   [TEACH]: { title: "รายการครู–วิชาที่สอน (teach)",
