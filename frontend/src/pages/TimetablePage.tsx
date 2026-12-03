@@ -10,7 +10,7 @@ import { AnimatePresence } from "framer-motion";
 import { api } from "../lib/api";
 import { usePerms } from "../lib/me";
 import { filtersFromParams, filtersToParams, fmtDate } from "../lib/timetable";
-import type { ExportFormat, ExportView, FilterState } from "../lib/types4";
+import type { ExportFormat, ExportView, FilterState, SheetSettings } from "../lib/types4";
 import { useAsync } from "../lib/useAsync";
 
 export default function TimetablePage() {
@@ -32,6 +32,7 @@ export default function TimetablePage() {
   const [toast, setToast] = useState<string | null>(null);
   const canEdit = perms.isAdmin && !!data?.is_current;
   const onSubjectColor = useCallback(async (subjectId: string, color: string | null) => (await api.setSubjectColor(subjectId, color)).colors, []);
+  const onSheetSettings = useCallback((v: Partial<SheetSettings>) => api.setSheetSettings(v), []);
 
   return (
     <>
@@ -47,7 +48,7 @@ export default function TimetablePage() {
       {loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} /> : data && (
         editing && canEdit ? <ManualEditor key={data.version_id ?? data.run_id} data={data} onSaved={(m) => { setToast(m); reload(); }} onClose={() => setEditing(false)} /> :
         <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport}
-          onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} marks={substitutionMarks(data.substitutions)} />
+          onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} onSheetSettings={perms.isAdmin ? onSheetSettings : undefined} marks={substitutionMarks(data.substitutions)} />
       )}
       <AnimatePresence>{toast && <Toast kind="success" message={toast} onClose={() => setToast(null)} />}</AnimatePresence>
     </>

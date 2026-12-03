@@ -218,6 +218,9 @@ html[lang="en"] .nav-en-hint { display: none; }
   body { background: #fff !important; }
   .glass, .glass-strong { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; border-color: #e6ede6 !important; }
   table { font-size: 10px; }
+  /* timetable sheet: the sheet carries its own header, so the page title and buttons are not printed */
+  body:has([data-sheet]) [data-page-header] { display: none !important; }
+  .ttsheet td, .ttsheet th { border-color: #9ca3af !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

@@ -35,6 +35,15 @@ export interface TimetableData extends VersionRef {
   subject_colors?: Record<string, string>;
   /** substitute teaching in the next 14 days (current timetable only) */
   substitutions?: Substitution[];
+  sheet?: SheetInfo;
+}
+/** Header of the printed-style timetable sheet — mirrors backend/app/sheet.py */
+export interface SheetSettings { school_name: string; term: string; logo: string; assembly_label: string; assembly_time: string }
+export interface SheetInfo {
+  settings: SheetSettings;
+  subjects: Record<string, { credits: string; periods_per_week: number }>;
+  groups: Record<string, { grade_level: string; student_count: number; homeroom_teacher_id: string; homeroom_teacher_name: string }>;
+  teachers: Record<string, { department: string }>;
 }
 export interface SubjectColors { colors: Record<string, string>; custom: string[]; palette: string[] }
 export interface RunSel { version_id?: number | null; run_id?: number | null }
@@ -119,6 +128,7 @@ export interface PublicData {
   link: { scope_type: ShareLink["scope_type"]; scope_id: string | null; scope_name: string | null; label: string | null; allow_export: boolean; expires_at: string | null };
   version_no: number | null; updated_at: string; entries: Entry[]; total: number; days: string[]; periods: number[]; slots: Slot[]; options: Options; read_only: true;
   subject_colors?: Record<string, string>;
+  sheet?: SheetInfo;
 }
 
 // ---- Manual edit (drag & drop / swap) — mirrors backend/app/manual_edit.py

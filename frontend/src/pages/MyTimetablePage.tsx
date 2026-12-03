@@ -36,6 +36,8 @@ export default function MyTimetablePage({ me }: { me: Me }) {
       ) : loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} /> : data && (
         data.total === 0 ? <EmptyState icon={CalendarRange} title="ยังไม่มีคาบในตารางปัจจุบัน" body="เมื่อผู้ดูแลระบบยืนยันตารางที่มีคาบของคุณ ตารางจะแสดงที่นี่" /> :
         <TimetableExplorer data={data} filters={filters} onFilters={setFilters} lockedPerspective={teacher ? undefined : "group"}
+          defaultPerspective={teacher ? "teacher" : undefined} defaultEntity={teacher ? scope?.id ?? undefined : undefined}
+          viewer={me.role === "student" ? { id: me.username ?? "-", name: me.user } : null}
           exportFormats={me.permissions.export_formats as ExportFormat[]} onExport={onExport} marks={substitutionMarks(data.substitutions)} />
       )}
       {data && <SubstitutionList subs={data.substitutions} teacherId={teacher ? scope?.id : null} />}

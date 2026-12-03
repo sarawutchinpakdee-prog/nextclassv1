@@ -377,3 +377,13 @@ class Substitution(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     confirmed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------- Timetable sheet header (school name, term, logo)
+class AppSetting(Base):
+    """Small key -> value settings an Admin edits in the app (e.g. the school name printed on the timetable)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

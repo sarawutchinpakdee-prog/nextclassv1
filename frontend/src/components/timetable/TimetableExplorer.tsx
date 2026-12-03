@@ -9,17 +9,18 @@ import {
   COURSE_TH, DAY_FULL_TH, PERSPECTIVE, RELATION_STYLE, activeFilterCount, applyFilters, relationCounts, relations, secondary,
   type HighlightMode, type Perspective, type Relation,
 } from "../../lib/timetable";
-import type { Entry, ExportFormat, ExportView, FilterState, Options, Slot } from "../../lib/types4";
+import type { Entry, ExportFormat, ExportView, FilterState, Options, SheetInfo, SheetSettings, Slot } from "../../lib/types4";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { SUBJECT_PALETTE, subjectColor } from "../../lib/subjectColors";
 import { DAY_TH } from "../../lib/meta";
 import { Drawer, EmptyState, Modal, Segmented } from "../states";
 import { ActiveFilters, FilterBar, FilterPanel, SearchBox, filterDefs } from "./Filters";
+import TimetableSheet from "./TimetableSheet";
 
 type Layout = "week" | "day" | "list";
 type SortKey = "day" | "subject_name" | "class_name" | "teacher_name" | "room_name";
 
-export interface ExplorerData { entries: Entry[]; days: string[]; periods: number[]; slots: Slot[]; options: Options; subject_colors?: Record<string, string> }
+export interface ExplorerData { entries: Entry[]; days: string[]; periods: number[]; slots: Slot[]; options: Options; subject_colors?: Record<string, string>; sheet?: SheetInfo }
 
 interface Props {
   data: ExplorerData;
@@ -34,6 +35,13 @@ interface Props {
   onSubjectColor?: (subjectId: string, color: string | null) => Promise<Record<string, string>>;
   /** Small label on a lesson (entry id -> text), e.g. substitute teaching this week. */
   marks?: Record<string, string>;
+  /** Perspective / entity shown first (e.g. a teacher's own timetable). */
+  defaultPerspective?: Perspective;
+  defaultEntity?: string;
+  /** Signed-in student, printed on the timetable sheet. */
+  viewer?: { id: string; name: string } | null;
+  /** Admin only: save the timetable sheet header (school name, term, logo...). */
+  onSheetSettings?: (v: Partial<SheetSettings>) => Promise<SheetSettings>;
 }
 
 const PERSP_ICON = { group: GraduationCap, teacher: Users, room: DoorOpen, subject: BookOpen };
@@ -74,11 +82,14 @@ function useHighlight(entries: Entry[]) {
   return { sel, setSel, mode, setMode, rel, counts };
 }
 
-export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor, marks }: Props) {
+export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor, marks,
+  defaultPerspective, defaultEntity, viewer, onSheetSettings }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
-  const [persp, setPersp] = useState<Perspective>(lockedPerspective ?? "group");
-  const [entity, setEntity] = useState<string>("");
+  const [persp, setPersp] = useState<Perspective>(lockedPerspective ?? defaultPerspective ?? "group");
+  const [entity, setEntity] = useState<string>(defaultEntity ?? "");
+  // the week view opens on one group/teacher/room (shown as a timetable sheet); "ทั้งหมด" is still selectable
+  const [autoEntity, setAutoEntity] = useState(!defaultEntity);
   const [day, setDay] = useState<string>(() => data.days[Math.max(0, Math.min(new Date().getDay() - 1, data.days.length - 1))] ?? data.days[0] ?? "MON");
   const [drawer, setDrawer] = useState(false);
   const [detail, setDetail] = useState<Entry | null>(null);
@@ -98,7 +109,15 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
     for (const e of filtered) m.set(e[P.idKey] as string, e[P.nameKey] as string);
     return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "th"));
   }, [filtered, P]);
-  useEffect(() => { if (entity && !entities.some((x) => x.id === entity)) setEntity(""); }, [entities, entity]);
+  useEffect(() => { if (entity && entities.length && !entities.some((x) => x.id === entity)) setEntity(""); }, [entities, entity]);
+  useEffect(() => {
+    if (autoEntity && !entity && layout === "week" && !lockedPerspective && entities.length > 1) { setEntity(entities[0].id); setAutoEntity(false); }
+  }, [autoEntity, entity, layout, lockedPerspective, entities]);
+  const sheetOwner = useMemo(() => {
+    const id = entity || (entities.length === 1 ? entities[0].id : "");
+    const x = entities.find((y) => y.id === id);
+    return x ? { id: x.id, name: x.name, persp } : null;
+  }, [entity, entities, persp]);
   // week layout of a single entity by default (all-entities overview is available as "ทั้งหมด")
   const shown = useMemo(() => (entity ? filtered.filter((e) => e[P.idKey] === entity) : filtered), [filtered, entity, P]);
   const hl = useHighlight(shown);
@@ -313,7 +332,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
               { value: "week", label: "รายสัปดาห์", icon: CalendarRange }, { value: "day", label: "รายวัน", icon: CalendarDays },
               { value: "list", label: "รายการ", icon: List }]} />
             {!lockedPerspective && (
-              <Segmented value={persp} onChange={(v) => { setPersp(v); setEntity(""); }} options={(Object.keys(PERSPECTIVE) as Perspective[]).map((k) => ({ value: k, label: PERSPECTIVE[k].label, icon: PERSP_ICON[k] }))} />
+              <Segmented value={persp} onChange={(v) => { setPersp(v); setEntity(""); setAutoEntity(true); }} options={(Object.keys(PERSPECTIVE) as Perspective[]).map((k) => ({ value: k, label: PERSPECTIVE[k].label, icon: PERSP_ICON[k] }))} />
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -342,7 +361,7 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
           {!lockedPerspective && (
             <label className="flex items-center gap-2 rounded-xl border border-sage-100 bg-white/70 px-3 py-1.5 text-sm">
               <PIcon size={15} className="text-sage-600" />
-              <select value={entity} onChange={(e) => setEntity(e.target.value)} className="max-w-[220px] bg-transparent font-semibold text-ink-700 outline-none" aria-label={`เลือก${P.label}`}>
+              <select value={entity} onChange={(e) => { setEntity(e.target.value); setAutoEntity(false); }} className="max-w-[220px] bg-transparent font-semibold text-ink-700 outline-none" aria-label={`เลือก${P.label}`}>
                 <option value="">{`${P.label}ทั้งหมด (${entities.length})`}</option>
                 {entities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
@@ -382,15 +401,23 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
 
       {/* body */}
       <div className="glass p-2 sm:p-3 print:border-0 print:p-0 print:shadow-none">
-        <div className="hidden px-1 pb-2 print:block">
+        <div className={cn("hidden px-1 pb-2", !(layout === "week" && sheetOwner) && "print:block")}>
           <h2 className="text-lg font-bold">ตารางเรียน{entity ? ` ${P.label}: ${entities.find((x) => x.id === entity)?.name}` : ""}</h2>
         </div>
         {!filtered.length ? (
           <EmptyState icon={Sparkles} title="ไม่พบคาบเรียนที่ตรงกับตัวกรอง" body="ลองลดตัวกรองหรือเปลี่ยนคำค้นหา"
             action={nActive ? <button className="btn-ghost" onClick={() => onFilters({ groups: [], teachers: [], rooms: [], subjects: [], days: [], periods: [], course_types: [], q: "" })}>ล้างตัวกรองทั้งหมด</button> : undefined}
             className="border-0 bg-transparent shadow-none" />
-        ) : layout === "week" ? weekGrid : layout === "day" ? dayGrid : list}
-        {!!shown.length && <SubjectLegend entries={shown} colorOf={colorOf} onSave={saveColor} />}
+        ) : layout === "week" ? (sheetOwner ? (
+          <TimetableSheet owner={sheetOwner} entries={shown} days={data.days} periods={data.periods} slots={data.slots} sheet={data.sheet}
+            viewer={persp === "group" ? viewer : null} colorOf={colorOf} rel={hl.rel} marks={marks} onPick={pick} onOpen={open} onSaveSettings={onSheetSettings} />
+        ) : (
+          <>
+            <p className="px-2 pb-2 text-xs text-ink-400 print:hidden">{`เลือก${P.label}ด้านบนเพื่อดูแบบใบตารางเรียน`}</p>
+            {weekGrid}
+          </>
+        )) : layout === "day" ? dayGrid : list}
+        {!!shown.length && <div className={cn(layout === "week" && sheetOwner && "print:hidden")}><SubjectLegend entries={shown} colorOf={colorOf} onSave={saveColor} /></div>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2 text-[11px] text-ink-400 print:hidden">
           <span>แสดง {shown.length} จาก {data.entries.length} คาบ{nActive ? " (กรองอยู่)" : ""}</span>
           <span className="hidden sm:inline">คลิกเพื่อ Highlight ความสัมพันธ์ · ดับเบิลคลิกเพื่อดูรายละเอียด</span>

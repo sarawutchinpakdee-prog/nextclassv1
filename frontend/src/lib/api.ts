@@ -1,7 +1,7 @@
 import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
-  ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
+  ShareCreate, ShareLink, SheetSettings, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
   ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution,
 } from "./types4";
 import type {
@@ -134,6 +134,8 @@ export const api = {
   subjectColors: () => request<SubjectColors>("/subject-colors"),
   setSubjectColor: (subjectId: string, color: string | null) =>
     request<SubjectColors>(`/subject-colors/${encodeURIComponent(subjectId)}`, json({ color }, "PUT")),
+  sheetSettings: () => request<SheetSettings>("/sheet-settings"),
+  setSheetSettings: (v: Partial<SheetSettings>) => request<SheetSettings>("/sheet-settings", json(v, "PUT")),
   analytics: (sel: RunSel = {}) => request<AnalyticsData>(`/analytics${selQS(sel)}`),
   historyList: () => request<HistoryData>("/history"),
   historyDetail: (id: number) => request<VersionDetail>(`/history/${id}`),

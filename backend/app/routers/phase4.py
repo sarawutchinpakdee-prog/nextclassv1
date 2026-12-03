@@ -27,6 +27,8 @@ from ..database import get_db
 from ..exports import filename, to_csv, to_pdf, to_xlsx
 from ..proposals import ProposalError, _make_current, _revalidate, _sync_constraints, audit, current_run, current_version, diff_entries, run_entries
 from ..services import counts
+from ..sheet import MAX_LOGO_CHARS, save_settings, sheet_info
+from ..sheet import get_settings as load_sheet_settings
 from ..subject_colors import PALETTE, color_map, set_color
 from ..timetable import (Filters, apply_filters, enrich, load_lookups, no_schedule, options, resolve_run, slot_list,
                          version_info)
@@ -197,7 +199,7 @@ def timetable(run_id: int | None = None, version_id: int | None = None, f: Filte
         subst = [sub_dict(s, lk) for s in visible(db, user, t0, t0 + timedelta(days=13))]
     return {**version_info(v, run), "entries": entries, "total": len(all_entries), "filtered": f.active,
             "days": lk.days, "periods": lk.periods, "slots": slot_list(lk), "options": options(all_entries), "scope": scope,
-            "subject_colors": color_map(db)["colors"], "substitutions": subst}
+            "subject_colors": color_map(db)["colors"], "substitutions": subst, "sheet": sheet_info(db, lk, all_entries)}
 
 
 # ------------------------------------------------------------------------------------------- subject colours
@@ -223,6 +225,37 @@ def update_subject_color(subject_id: str, req: SubjectColorUpdate, db: Session =
     audit(db, user, "subject.color", entity_type="subject", entity_id=subject_id, details={"color": req.color}, commit=False)
     db.commit()
     return color_map(db)
+
+
+# ------------------------------------------------------------------------------------------- sheet header settings
+class SheetSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    school_name: str | None = Field(None, max_length=200)
+    term: str | None = Field(None, max_length=60)
+    logo: str | None = Field(None, description="data:image/... URL, or empty string for the default logo")
+    assembly_label: str | None = Field(None, max_length=60)
+    assembly_time: str | None = Field(None, max_length=20, description="e.g. 07:40-08:00; empty = hide the column")
+
+
+@router.get("/sheet-settings")
+def sheet_settings(db: Session = Depends(get_db), user: User = Depends(current_account)) -> dict[str, Any]:
+    return load_sheet_settings(db)
+
+
+@router.put("/sheet-settings")
+def update_sheet_settings(req: SheetSettingsUpdate, db: Session = Depends(get_db),
+                          user: User = Depends(require_admin)) -> dict[str, Any]:
+    vals = req.model_dump(exclude_unset=True)
+    logo = vals.get("logo")
+    if logo:
+        if not logo.startswith("data:image/") or len(logo) > MAX_LOGO_CHARS:
+            raise HTTPException(422, {"code": "bad_logo", "message": "โลโก้ต้องเป็นไฟล์รูปภาพขนาดไม่เกินประมาณ 300 KB"})
+    vals = {k: (v.strip() if isinstance(v, str) and k != "logo" else v) for k, v in vals.items()}
+    save_settings(db, vals, user.name)
+    audit(db, user, "sheet.settings", entity_type="settings", entity_id="sheet",
+          details={k: (v if k != "logo" else bool(v)) for k, v in vals.items()}, commit=False)
+    db.commit()
+    return load_sheet_settings(db)
 
 
 @router.get("/analytics")
@@ -514,7 +547,8 @@ def public_view(token: str, f: Filters = Depends(filter_params), db: Session = D
     return {"link": {k: info[k] for k in ("scope_type", "scope_id", "scope_name", "label", "allow_export", "expires_at")},
             "version_no": v.version_no if v else None, "updated_at": (v.created_at if v else run.created_at),
             "entries": apply_filters(scoped, f), "total": len(scoped), "days": lk.days, "periods": lk.periods,
-            "slots": slot_list(lk), "options": options(scoped), "read_only": True, "subject_colors": color_map(db)["colors"]}
+            "slots": slot_list(lk), "options": options(scoped), "read_only": True, "subject_colors": color_map(db)["colors"],
+            "sheet": sheet_info(db, lk, scoped)}
 
 
 @router.get("/public/{token}/export/{fmt}")
