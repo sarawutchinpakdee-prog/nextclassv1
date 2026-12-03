@@ -149,6 +149,14 @@ export const api = {
   suggestions: () => request<{ label: string; mutates: boolean }[]>("/copilot/suggestions"),
   chat: (message: string, conversation_id: string | null) =>
     request<ChatResponse>("/copilot/chat", json({ message, conversation_id })),
+  /** Ask about an attached file (CSV / Excel / PDF / image). Staff only. */
+  chatFile: (message: string, conversation_id: string | null, file: File) => {
+    const fd = new FormData();
+    fd.append("message", message);
+    if (conversation_id) fd.append("conversation_id", conversation_id);
+    fd.append("file", file, file.name);
+    return request<ChatResponse>("/copilot/chat-file", { method: "POST", body: fd });
+  },
   proposal: (id: number) => request<Proposal>(`/proposals/${id}`),
   preview: (id: number) => request<Proposal>(`/proposals/${id}/preview`, json({})),
   apply: (id: number) => request<{ applied: boolean; version_no: number }>(`/proposals/${id}/apply`, { method: "POST" }),

@@ -9,7 +9,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +19,8 @@ from ..auth import permissions, User, current_account, current_identity, current
 from ..config import get_settings
 from ..copilot.howto import howto_suggestions
 from ..copilot.personal import personal_chat, personal_suggestions
-from ..copilot.pipeline import process_message
+from ..copilot.files import MAX_BYTES
+from ..copilot.pipeline import process_file_message, process_message
 from ..copilot.providers import ProviderError, get_provider
 from ..database import get_db
 from ..engine import SolverConfig
@@ -131,6 +132,16 @@ def chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(c
     if not user.is_staff:  # teacher / student: read-only, answers built only from their own part of the timetable
         return personal_chat(db, user, req.message, req.conversation_id)
     return process_message(db, user, req.message, req.conversation_id)
+
+
+@router.post("/copilot/chat-file")
+async def chat_file(message: str = Form("", max_length=1200), conversation_id: str | None = Form(None, max_length=64),
+                    file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_account)) -> dict[str, Any]:
+    """Ask น้องไทม์ about an attached file (CSV / Excel / PDF / image). Staff only; read-only."""
+    if not user.is_staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "การแนบไฟล์ใช้ได้เฉพาะผู้ดูแลและเจ้าหน้าที่")
+    data = await file.read(MAX_BYTES + 1)
+    return process_file_message(db, user, message, file.filename or "file", data, conversation_id)
 
 
 @router.get("/copilot/suggestions")

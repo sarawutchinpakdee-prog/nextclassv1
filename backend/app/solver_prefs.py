@@ -43,6 +43,7 @@ class SolverPrefs(BaseModel):
     fewer_room_changes: bool = True
     room_fit: bool = True
     short_days: bool = True
+    subject_blocks: bool = False                              # teach each subject in whole blocks of back-to-back periods
     # how timetables are built: heuristic (default) / heuristic + short CP-SAT polish / CP-SAT only (engine/heuristic.py)
     method: Literal["fast", "balanced", "thorough"] = "fast"
     # solver time the "สร้างตาราง" card starts from: 0 = automatic from the data size (the UI sends the choice with each run)
@@ -84,6 +85,7 @@ def prefs_overrides(prefs: SolverPrefs) -> dict[str, Any]:
         "max_consecutive_theory": prefs.max_consecutive_theory,
         "allow_general_in_special_rooms": not prefs.strict_special_rooms,
         "method": prefs.method,
+        "subject_blocks": prefs.subject_blocks,
     }
     if prefs.random_seed is not None:
         out["random_seed"] = prefs.random_seed

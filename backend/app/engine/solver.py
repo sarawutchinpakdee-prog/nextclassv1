@@ -10,6 +10,7 @@ combined in a normalised weighted objective.
 """
 from __future__ import annotations
 
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -174,6 +175,34 @@ class _Builder:
         flex = [a.periods * self.z[(a.id, t)] for a in self.p.flexible_by_teacher().get(t, []) if (a.id, t) in self.z]
         return sum(fixed) + sum(flex)
 
+    # ----------------------------------------------------------- block sessions
+    def _session_blocks(self) -> None:
+        """subject_blocks: each assignment is a few whole blocks of back-to-back periods (start variables per block)."""
+        p, m = self.p, self.m
+        for a in p.assignments:
+            if not a.joint_lead or a.periods < 2:      # joint followers copy the lead
+                continue
+            covering: dict[str, list] = defaultdict(list)
+            for j, length in enumerate(p.session_lengths(a)):
+                starts = []
+                for d in p.days:
+                    ds = p.day_slots(d)
+                    for i in range(len(ds) - length + 1):
+                        w = ds[i:i + length]
+                        if any(w[k + 1].period != w[k].period + 1 for k in range(length - 1)):
+                            continue
+                        if not all((a.id, s.id) in self.x for s in w):
+                            continue
+                        v = m.NewBoolVar(f"blk_{a.id}_{j}_{w[0].id}")
+                        starts.append(v)
+                        for s in w:
+                            covering[s.id].append(v)
+                m.AddExactlyOne(starts)
+            for s in p.slots:
+                xv = self.x.get((a.id, s.id))
+                if xv is not None:
+                    m.Add(xv == sum(covering.get(s.id, [])))
+
     # ----------------------------------------------------------- hard
     def hard(self) -> None:
         p = self.p
@@ -217,6 +246,9 @@ class _Builder:
                             for v in (yl, yf):
                                 if v is not None:
                                     self.m.Add(v == 0)
+
+        if self.cfg.subject_blocks:
+            self._session_blocks()
 
         # weekly workload limit (part of H08 teacher availability)
         for t in teachers_used:
@@ -530,6 +562,39 @@ class _Builder:
         return coefs
 
 
+class _StallStop(cp_model.CpSolverSolutionCallback):
+    """Stops the search once a valid timetable exists and no better one has appeared for `seconds`.
+
+    CP-SAT only calls back on new solutions, so a small watcher thread checks the quiet period."""
+
+    def __init__(self, solver: cp_model.CpSolver, seconds: float) -> None:
+        super().__init__()
+        self._solver, self._seconds = solver, seconds
+        self._best: float | None = None
+        self._since = time.perf_counter()
+        self._done = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.stopped = False
+
+    def on_solution_callback(self) -> None:
+        obj = self.ObjectiveValue()
+        if self._best is None or obj < self._best - 1e-9:
+            self._best, self._since = obj, time.perf_counter()
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._watch, daemon=True)
+            self._thread.start()
+
+    def _watch(self) -> None:
+        while not self._done.wait(0.5):
+            if time.perf_counter() - self._since >= self._seconds:
+                self.stopped = True
+                self._solver.StopSearch()
+                return
+
+    def close(self) -> None:
+        self._done.set()
+
+
 def _params(cfg: SolverConfig, time_limit: float, workers: int | None = None) -> cp_model.CpSolver:
     s = cp_model.CpSolver()
     s.parameters.max_time_in_seconds = time_limit
@@ -552,6 +617,7 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
         return SolveResult(status="MODEL_INVALID", message="ไม่มีคาบเรียน (slot_type = class) ใน timeslots")
     # the validator reads the limit from the Problem, so a schedule is checked against the rule it was solved with
     p.max_consecutive_periods = cfg.max_consecutive_periods
+    p.subject_blocks = cfg.subject_blocks
     b = _Builder(p, cfg)
     b.variables()
     b.hard()
@@ -573,14 +639,19 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
     # ("Check failed: heuristics.fixed_search != nullptr"). The hint alone still warm-starts the search.
     if on_solver is not None:
         on_solver(solver)
-    code = solver.Solve(b.m)
+    stall = _StallStop(solver, cfg.stall_seconds) if cfg.stall_seconds > 0 and b.m.HasObjective() else None
+    code = solver.Solve(b.m, stall) if stall else solver.Solve(b.m)
+    if stall:
+        stall.close()
     status = STATUS_NAMES.get(code, "UNKNOWN")
     res = SolveResult(status=status, wall_time=round(time.perf_counter() - t0, 3), stats=stats)
     res.stats.update({"conflicts": solver.NumConflicts(), "branches": solver.NumBranches(),
                       "solve_seconds": round(solver.WallTime(), 3),
                       # Phase 5: the time limit was reached before the search finished (FEASIBLE or UNKNOWN)
                       "timed_out": code in (cp_model.FEASIBLE, cp_model.UNKNOWN)
-                      and solver.WallTime() >= 0.95 * cfg.time_limit_seconds})
+                      and solver.WallTime() >= 0.95 * cfg.time_limit_seconds and not (stall and stall.stopped)})
+    if stall and stall.stopped:
+        res.stats["stopped_early"] = f"ไม่มีตารางที่ดีขึ้นอีก {cfg.stall_seconds:g} วินาที จึงหยุดค้นหา"
     if code in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         res.objective = solver.ObjectiveValue()
         res.best_bound = solver.BestObjectiveBound()
@@ -593,7 +664,8 @@ def solve(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | None = Non
         res.solver_penalties = {k: int(sum(c * solver.Value(e) if not isinstance(e, int) else c * e for c, e in v))
                                 for k, v in b.penalties.items()}
         res.message = "พบคำตอบที่ดีที่สุด (พิสูจน์แล้ว)" if code == cp_model.OPTIMAL else \
-            "พบคำตอบที่ใช้ได้ แต่ยังไม่พิสูจน์ว่าดีที่สุดภายในเวลาที่กำหนด"
+            ("พบคำตอบที่ใช้ได้ — หยุดก่อนเวลาเพราะ" + res.stats["stopped_early"] if stall and stall.stopped else
+             "พบคำตอบที่ใช้ได้ แต่ยังไม่พิสูจน์ว่าดีที่สุดภายในเวลาที่กำหนด")
     elif code == cp_model.INFEASIBLE:
         res.message = "Solver พิสูจน์แล้วว่าไม่มีตารางใดที่ผ่าน Hard Constraints ทั้งหมดได้"
         res.conflict_core = find_conflicts(p, cfg)

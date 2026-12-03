@@ -26,6 +26,7 @@ from ..engine.problem import build_problem
 from ..proposals import audit, create_draft, current_run, proposal_dict, run_entries
 from ..scheduling import active_constraints, build, load_records, make_config
 from . import analysis
+from .files import FileError, read_attachment
 from .howto import answer_howto
 from .scope import _INJECTION, REFUSAL_EN, REFUSAL_TH, check_scope
 from .providers import Provider, ProviderError, RuleBasedProvider, anonymise, get_provider, is_thai
@@ -412,3 +413,41 @@ def template_answer(f: dict[str, Any], lang: str) -> str:
                 f"เงื่อนไขเพิ่มเติม: {'; '.join(f['restricting_dynamic_constraints']) or 'ไม่มี'}" if th else
                 f"{f['group']}/{f['subject']} taught by {f['teacher']}, {f['periods_required']} periods at: {pl}.")
     return str(f)[:500]
+
+
+def process_file_message(db: Session, user: User, text: str, filename: str, data: bytes, conversation_id: str | None = None,
+                         provider: Provider | None = None) -> dict[str, Any]:
+    """A question about an attached file (staff only, read-only): the file is read in memory, anonymised when it is text,
+    sent to the AI service with the question, and dropped. Nothing in the timetable is changed."""
+    started = time.perf_counter()
+    conv = conversation_id or uuid.uuid4().hex[:16]
+    stages = Stages()
+    text = (text or "").strip()
+    prompt = f"[ไฟล์: {filename[:80]}] {text}"[:MAX_PROMPT]
+
+    def fail(code: str, msg: str, provider_name: str = "none", model: str | None = None) -> dict[str, Any]:
+        stages.fail("interpretation", msg)
+        return respond(db, user, conv, prompt, provider_name=provider_name, model=model, raw=None, status="rejected", stages=stages,
+                       started=started, message=msg, error={"code": code, "message": msg, "details": []})
+
+    if len(text) > MAX_PROMPT:
+        return fail("prompt_too_long", f"คำถามยาวเกิน {MAX_PROMPT} ตัวอักษร")
+    if _INJECTION.search(text):
+        return fail("out_of_scope", REFUSAL_TH, "scope_guard")
+    try:
+        f = read_attachment(filename, data)
+    except FileError as exc:
+        return fail(exc.code, exc.message)
+    try:
+        prov = provider or get_provider()
+        names = entity_names(db)
+        if f.kind == "text":     # real names never leave the server; images cannot be scrubbed, the UI warns about that
+            f.text = anonymise(f.text, names)
+        answer = prov.ask_file(anonymise(text, names), f)
+    except ProviderError as exc:
+        return fail(exc.code, exc.message, getattr(locals().get("prov"), "name", "none"))
+    stages.ok("interpretation", {"provider": prov.name, "file": f.name, "kind": f.kind})
+    for s in STAGE_ORDER[1:]:
+        stages.skip(s)
+    return respond(db, user, conv, prompt, provider_name=prov.name, model=prov.model, raw=None, status="answered", stages=stages,
+                   started=started, message=answer, intent="explain_file", extra={"explanation_by": prov.name, "file": f.name})

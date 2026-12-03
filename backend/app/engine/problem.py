@@ -132,6 +132,8 @@ class Problem:
     dynamic: list[Any] = field(default_factory=list)   # Phase 3: compiled dynamic constraints (constraints.Compiled)
     # longest run of back-to-back periods a group may study (SolverConfig.max_consecutive_periods); 0 = no limit
     max_consecutive_periods: int = 0
+    # SolverConfig.subject_blocks (the heuristic cannot build blocks and falls back to CP-SAT)
+    subject_blocks: bool = False
 
     # ------------------------------------------------------------- derived
     @property
@@ -146,6 +148,31 @@ class Problem:
         """Consecutive teaching periods (period numbers differ by 1, no break between)."""
         ds = self.day_slots(day)
         return [(a, b) for a, b in zip(ds, ds[1:]) if b.period == a.period + 1]
+
+    def longest_run(self) -> int:
+        """Most back-to-back teaching periods available on any day."""
+        best = 0
+        for d in self.days:
+            run = 0
+            prev = None
+            for s in self.day_slots(d):
+                run = run + 1 if prev is not None and s.period == prev + 1 else 1
+                prev = s.period
+                best = max(best, run)
+        return best
+
+    def session_lengths(self, a: "Assignment") -> list[int]:
+        """Block sizes (subject_blocks): theory = one block, practice longer than 2 = two blocks; anything longer than the
+        longest run of the day is cut into the fewest equal-ish blocks that fit."""
+        lens = [a.periods]
+        if a.kind == "practice" and a.periods > 2:
+            lens = [a.periods // 2, a.periods - a.periods // 2]
+        cap = max(1, self.longest_run())
+        out: list[int] = []
+        for n in lens:
+            parts = -(-n // cap)
+            out += [n // parts + (1 if i < n % parts else 0) for i in range(parts)]
+        return out
 
     def runs(self, day: str, length: int) -> list[list[Slot]]:
         """All windows of `length` back-to-back teaching periods on a day."""

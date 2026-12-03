@@ -30,6 +30,9 @@ class SolverConfig(BaseSettings):
     time_limit_seconds: float = Field(30.0, gt=0, le=3600)
     num_workers: int = Field(8, ge=1, le=64)
     random_seed: int = 0
+    # CP-SAT stops once it has a valid timetable and the objective has not improved for this many seconds
+    # (it would otherwise keep polishing until the time limit). 0 = always use the whole time limit.
+    stall_seconds: float = Field(10.0, ge=0, le=600)
     # how the timetable is built: "fast" = heuristic constraint scheduling (default), "balanced" = heuristic then a
     # short CP-SAT polish, "thorough" = CP-SAT only. The heuristic falls back to CP-SAT when it cannot be trusted.
     method: Literal["fast", "balanced", "thorough"] = "fast"
@@ -40,6 +43,10 @@ class SolverConfig(BaseSettings):
     # modelling options
     allow_general_in_special_rooms: bool = True  # general subjects may use labs/library (penalised by S18)
     max_consecutive_theory: int = Field(3, ge=1, le=10)  # S15 threshold
+    # Block sessions (as in a hand-made timetable): every subject is taught in whole blocks of back-to-back periods
+    # (hard rule). Theory = one block; practice longer than 2 periods = two blocks; a block longer than the longest run
+    # of teaching periods in a day is cut into the fewest blocks that fit.
+    subject_blocks: bool = False
     # Hard: a group never studies more than this many back-to-back periods (a break or free period must follow).
     # Checked again by the Independent Validator under H09. 0 = no limit.
     max_consecutive_periods: int = Field(0, ge=0, le=12)

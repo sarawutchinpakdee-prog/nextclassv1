@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Bot, CheckCircle2, ChevronDown, Info, Loader2, Maximize2, RotateCcw, Send, User, X, XCircle } from "lucide-react";
+import { AlertCircle, Bot, CheckCircle2, ChevronDown, Info, Loader2, Maximize2, Paperclip, RotateCcw, Send, User, X, XCircle } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import ProposalPreview from "./ProposalPreview";
@@ -156,11 +156,13 @@ const PLACEHOLDER: Record<string, string> = {
   admin: "เช่น ห้ามครู T03 สอนวันพุธ", viewer: "เช่น มีห้องไหนใช้งานน้อยที่สุด", student: "เช่น วันนี้เรียนอะไร", teacher: "เช่น วันนี้สอนอะไร",
 };
 /** Answers built from the asker's own data or the built-in how-to text: no need to show the Copilot pipeline details. */
+const FILE_ACCEPT = ".csv,.tsv,.txt,.xlsx,.xlsm,.pdf,.png,.jpg,.jpeg,.webp";
+const MAX_FILE_MB = 5;
 const SIMPLE_PROVIDERS = new Set(["personal", "howto"]);
 
 interface ChatState {
   msgs: Msg[]; sending: boolean; error: string | null; version: number;
-  send: (text: string) => Promise<void>; bump: () => void; reset: () => void;
+  send: (text: string, file?: File | null) => Promise<void>; bump: () => void; reset: () => void;
 }
 const ChatCtx = createContext<ChatState | null>(null);
 
@@ -175,13 +177,14 @@ export function NongTimeProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
   const reset = useCallback(() => { setMsgs([]); setConv(null); setError(null); }, []);
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, file?: File | null) => {
     const t = text.trim();
-    if (!t || busy.current) return;
+    if ((!t && !file) || busy.current) return;
     busy.current = true; setError(null); setSending(true);
-    setMsgs((m) => [...m, { id: idRef.current++, role: "user", text: t }]);
+    setMsgs((m) => [...m, { id: idRef.current++, role: "user", text: file ? `📎 ${file.name}${t ? `
+${t}` : ""}` : t }]);
     try {
-      const r = await api.chat(t, conv);
+      const r = file ? await api.chatFile(t, conv, file) : await api.chat(t, conv);
       setConv(r.conversation_id);
       setMsgs((m) => [...m, { id: idRef.current++, role: "ai", text: r.message, resp: r }]);
     } catch (e) { setError((e as Error).message); } finally { busy.current = false; setSending(false); }
@@ -203,12 +206,26 @@ export function ChatThread({ compact = false, autoFocus = false }: { compact?: b
   const personal = me?.role === "teacher" || me?.role === "student";
   const { msgs, sending, error, send, bump } = useNongTime();
   const [input, setInput] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileErr, setFileErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const sug = useAsync(() => api.suggestions(), [me?.role]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs, sending]);
   useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
-  const submit = (t: string) => { if (!t.trim() || sending) return; setInput(""); void send(t); };
+  const submit = (t: string) => {
+    if ((!t.trim() && !file) || sending) return;
+    const f = file;
+    setInput(""); setFile(null);
+    void send(t, f);
+  };
+  const pick = (f: File | undefined) => {
+    setFileErr(null);
+    if (!f) return;
+    if (f.size > MAX_FILE_MB * 1024 * 1024) { setFileErr(`ไฟล์ใหญ่เกิน ${MAX_FILE_MB} MB`); return; }
+    setFile(f);
+  };
 
   return (
     <>
@@ -223,7 +240,7 @@ export function ChatThread({ compact = false, autoFocus = false }: { compact?: b
         </div>
         {msgs.map((m) => m.role === "user" ? (
           <motion.div key={m.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex justify-end gap-2">
-            <div className="max-w-[85%] rounded-3xl bg-sage-600 px-4 py-2.5 text-sm text-white [overflow-wrap:anywhere]">{m.text}</div>
+            <div className="max-w-[85%] rounded-3xl bg-sage-600 px-4 py-2.5 text-sm text-white whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</div>
             {!compact && <span className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sage-100 text-sage-700"><User size={16} /></span>}
           </motion.div>
         ) : (
@@ -239,13 +256,27 @@ export function ChatThread({ compact = false, autoFocus = false }: { compact?: b
             <button key={s.label} onClick={() => submit(s.label)} disabled={sending} className="shrink-0 rounded-full border border-sage-100 bg-white/80 px-3 py-1.5 text-xs font-medium text-ink-600 hover:border-sage-300 disabled:opacity-50">{s.label}</button>
           ))}
         </div>
+        {file && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-sage-50 px-3 py-1.5 text-xs text-ink-700">
+            <span className="flex min-w-0 items-center gap-1.5"><Paperclip size={13} className="shrink-0" /><span className="truncate">{file.name}</span></span>
+            <button type="button" className="shrink-0 text-ink-400 hover:text-rose-600" onClick={() => setFile(null)} aria-label="เอาไฟล์ออก"><X size={14} /></button>
+          </div>
+        )}
+        {fileErr && <p className="mb-2 text-xs font-semibold text-rose-600">{fileErr}</p>}
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); submit(input); }}>
+          {!personal && (
+            <>
+              <input ref={fileRef} type="file" hidden accept={FILE_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+              <button type="button" className="btn-ghost px-3" disabled={sending} onClick={() => fileRef.current?.click()}
+                aria-label="แนบไฟล์" title="แนบไฟล์ (CSV, Excel, PDF, รูปภาพ)"><Paperclip size={16} /></button>
+            </>
+          )}
           <input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} maxLength={1000} disabled={sending}
             placeholder={PLACEHOLDER[me?.role ?? "viewer"] ?? PLACEHOLDER.viewer}
             className="min-w-0 flex-1 rounded-2xl border border-sage-100 bg-white px-4 py-2.5 text-sm outline-none focus:border-sage-400" aria-label={`พิมพ์ถาม${BOT_NAME}`} />
-          <button className="btn-primary" disabled={sending || !input.trim()} aria-label="ส่ง"><Send size={16} />{!compact && <span className="hidden sm:inline">ส่ง</span>}</button>
+          <button className="btn-primary" disabled={sending || (!input.trim() && !file)} aria-label="ส่ง"><Send size={16} />{!compact && <span className="hidden sm:inline">ส่ง</span>}</button>
         </form>
-        <p className="mt-1.5 flex items-center gap-1 text-[10px] text-ink-400"><Info size={11} className="shrink-0" />{DISCLAIMER}</p>
+        <p className="mt-1.5 flex items-center gap-1 text-[10px] text-ink-400"><Info size={11} className="shrink-0" />{DISCLAIMER}{!personal && " · ไฟล์ที่แนบจะถูกส่งไปยังบริการ AI ภายนอก (ชื่อในไฟล์ข้อความจะถูกแทนด้วยรหัส แต่รูปภาพไม่ถูกปกปิด)"}</p>
       </div>
     </>
   );

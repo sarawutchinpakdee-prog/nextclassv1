@@ -32,6 +32,8 @@ POLISH_MAX_PERIODS = 150         # "balanced" only polishes small data: measured
 
 def unsupported_reason(p: Problem) -> str | None:
     """Why the heuristic cannot be trusted with this problem (None = it can try)."""
+    if p.subject_blocks:
+        return "เปิดโหมดจัดวิชาเป็นก้อนต่อเนื่อง"
     if any(a.joint for a in p.assignments):
         return "มีวิชาเรียนรวมหลายกลุ่ม"
     if p.dynamic:
@@ -165,6 +167,7 @@ def solve_by_method(p: Problem, cfg: SolverConfig, hint: list[dict[str, Any]] | 
         return solve(p, cfg, hint=hint, on_solver=on_solver)
     t0 = time.perf_counter()
     p.max_consecutive_periods = cfg.max_consecutive_periods
+    p.subject_blocks = cfg.subject_blocks
     reason = unsupported_reason(p)
     entries: list[Entry] = []
     attempts = 0
