@@ -69,9 +69,12 @@ def test_teacher_load_above_default_raises_the_limit_and_warns():
     assert any(n.code == "adapter_teacher_load" and n.severity == "warning" for n in a.notes)
 
 
-def test_teacher_with_more_periods_than_slots_is_a_warning_and_can_be_imported(client):
+def test_teacher_with_more_periods_than_slots_blocks_the_import(client):
     files = [("files", (n, d, "text/csv")) for n, d in FILES]
     rep = client.post("/api/import/validate", files=files).json()
     issue = next(i for i in rep["issues"] if i["code"] == "teacher_exceeds_slots")
-    assert issue["severity"] == "warning" and "T1" in issue["message"] and "จัดตารางไม่ได้" in issue["message"]
-    assert "teacher_exceeds_slots" not in {i["code"] for i in rep["issues"] if i["severity"] == "error"}
+    assert issue["severity"] == "error" and "T1" in issue["message"] and "นำเข้าไม่ได้" in issue["message"]
+    assert rep["ok"] is False
+    # the commit is refused too, and nothing is written
+    r = client.post("/api/import/commit", files=files).json()
+    assert r["committed"] is False
