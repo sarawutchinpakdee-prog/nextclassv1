@@ -24,7 +24,7 @@ from ..analytics import group_analytics, quality, room_analytics, teacher_analyt
 from ..auth import User, current_account, current_user, permissions, require_admin, require_analytics, require_export
 from ..config import get_settings
 from ..database import get_db
-from ..exports import filename, to_csv, to_pdf, to_xlsx
+from ..exports import filename, to_csv, to_pdf, to_raw_csv, to_xlsx
 from ..proposals import ProposalError, _make_current, _revalidate, _sync_constraints, audit, current_run, current_version, diff_entries, run_entries
 from ..services import counts
 from ..sheet import MAX_LOGO_CHARS, save_settings, sheet_info
@@ -432,7 +432,11 @@ def restore(vid: int, req: RestoreRequest, db: Session = Depends(get_db), user: 
 # ------------------------------------------------------------------------------------------- exports
 def _export(fmt: str, view: str, entries: list[dict[str, Any]], lk, meta: dict[str, Any], scope: str | None,
             db: Session) -> Response:
-    if fmt == "csv":
+    if view == "raw" and fmt != "csv":
+        raise HTTPException(422, {"code": "raw_csv_only", "message": "ข้อมูลดิบ (รหัส) ส่งออกได้เฉพาะ CSV"})
+    if view == "raw":
+        body, mt = to_raw_csv(entries, lk), "text/csv; charset=utf-8"
+    elif fmt == "csv":
         body, mt = to_csv(entries, view, lk), "text/csv; charset=utf-8"
     elif fmt == "xlsx":
         body, mt = to_xlsx(entries, view, lk, meta), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -446,7 +450,7 @@ def _export(fmt: str, view: str, entries: list[dict[str, Any]], lk, meta: dict[s
 
 
 @router.get("/export/{fmt}")
-def export(fmt: Literal["csv", "xlsx", "pdf"], view: Literal["full", "group", "teacher", "room"] = "full",
+def export(fmt: Literal["csv", "xlsx", "pdf"], view: Literal["full", "group", "teacher", "room", "raw"] = "full",
            run_id: int | None = None, version_id: int | None = None, f: Filters = Depends(filter_params),
            db: Session = Depends(get_db), user: User = Depends(current_account)) -> Response:
     """Export the schedule exactly as filtered in the UI (same filter parameters as /timetable)."""

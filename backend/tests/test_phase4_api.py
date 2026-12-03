@@ -281,6 +281,16 @@ def test_exports_open_and_match_filters(v1, tmp_path):
     tl = c.get("/api/timetable?group=B&day=TUE", headers=VIEWER).json()["entries"]
     assert len(rows) - 1 == len(tl) and r.headers["x-export-rows"] == "10"
 
+    # raw id CSV: same columns as the imported data, ASCII, no names
+    r = c.get("/api/export/csv?view=raw", headers=VIEWER)
+    assert r.status_code == 200 and not r.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(io.StringIO(r.content.decode("utf-8"))))
+    assert rows[0] == ["group_id", "timeslot_id", "subject_id", "teacher_id", "room_id"] and len(rows) == 11
+    full = c.get("/api/timetable", headers=VIEWER).json()["entries"]
+    assert {tuple(x) for x in rows[1:]} == {(e["class_id"], e["slot_id"], e["subject_id"], e["teacher_id"], e["room_id"]) for e in full}
+    assert [x[0] for x in rows[1:]] == sorted(x[0] for x in rows[1:])
+    assert c.get("/api/export/pdf?view=raw", headers=ADMIN).status_code == 422
+
     # XLSX: viewer forbidden by default, admin gets a real workbook
     assert c.get("/api/export/xlsx", headers=VIEWER).status_code == 403
     x = c.get("/api/export/xlsx?view=full&group=A", headers=ADMIN)

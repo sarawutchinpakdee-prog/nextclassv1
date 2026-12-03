@@ -1227,6 +1227,8 @@ const en: Record<string, string> = {
   "กฎบังคับ — ปิดไม่ได้ ตารางที่ผิดกฎจะไม่ถูกยอมรับ": "Mandatory rules — cannot be turned off; a timetable that breaks them is rejected",
   "ก่อนสร้างตาราง ตรวจข้อมูลครู วิชา ห้อง กลุ่มเรียน และความจุห้องให้ครบ จะช่วยลดโอกาสจัดตารางไม่ได้": "Before creating a timetable, complete the teacher, subject, room, group and room-capacity data to reduce the chance of failure",
   "ใช้เงื่อนไขจาก": "Uses the rules from",
+  "ข้อมูลดิบ (รหัส)": "Raw data (IDs)",
+  "group_id, timeslot_id, subject_id, teacher_id, room_id — ไว้ตรวจหรือนำไปใช้ต่อ": "group_id, timeslot_id, subject_id, teacher_id, room_id — for checking or reuse elsewhere",
 };
 
 export default en;

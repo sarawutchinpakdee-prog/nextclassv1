@@ -47,7 +47,7 @@ export default function TimetablePage() {
       )}
       {loading && !data ? <PageSkeleton cards={0} /> : error ? <ApiErrorState error={errorObj ?? error} onRetry={reload} admin={perms.isAdmin} /> : data && (
         editing && canEdit ? <ManualEditor key={data.version_id ?? data.run_id} data={data} onSaved={(m) => { setToast(m); reload(); }} onClose={() => setEditing(false)} /> :
-        <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport}
+        <TimetableExplorer data={data} filters={filters} onFilters={setFilters} exportFormats={perms.export_formats as ExportFormat[]} onExport={onExport} rawExport
           onSubjectColor={perms.isAdmin ? onSubjectColor : undefined} onSheetSettings={perms.isAdmin ? onSheetSettings : undefined} marks={substitutionMarks(data.substitutions)} />
       )}
       <AnimatePresence>{toast && <Toast kind="success" message={toast} onClose={() => setToast(null)} />}</AnimatePresence>

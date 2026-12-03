@@ -53,7 +53,7 @@ export interface FilterState {
   course_types: string[]; q: string;
 }
 export type ExportFormat = "csv" | "xlsx" | "pdf";
-export type ExportView = "full" | "group" | "teacher" | "room";
+export type ExportView = "full" | "group" | "teacher" | "room" | "raw";
 
 export interface Activity { at: string; kind: "audit" | "import" | "run"; action: string; title: string; user: string | null; outcome: string }
 export interface WorkloadRow { id: string; name: string; periods: number; max: number; load_pct: number }

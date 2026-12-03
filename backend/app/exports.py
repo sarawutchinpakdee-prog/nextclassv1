@@ -82,6 +82,21 @@ def to_csv(entries: list[dict[str, Any]], view: View, lk: Lookups) -> bytes:
     return ("﻿" + buf.getvalue()).encode("utf-8")
 
 
+RAW_COLUMNS = ("group_id", "timeslot_id", "subject_id", "teacher_id", "room_id")
+
+
+def to_raw_csv(entries: list[dict[str, Any]], lk: Lookups) -> bytes:
+    """Plain id table, one row per lesson, in the same column layout as the imported data:
+    group_id, timeslot_id, subject_id, teacher_id, room_id (ASCII ids, no names). Sorted by group, then day and period."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    w.writerow(RAW_COLUMNS)
+    di = {d: i for i, d in enumerate(lk.days)}
+    for e in sorted(entries, key=lambda e: (e["class_id"], di.get(e["day"], 99), e["period"])):
+        w.writerow([safe_cell(e[k]) for k in ("class_id", "slot_id", "subject_id", "teacher_id", "room_id")])
+    return buf.getvalue().encode("utf-8")
+
+
 # ------------------------------------------------------------------------------------------- grids
 def _grids(entries: list[dict[str, Any]], view: View) -> dict[str, dict[str, Any]]:
     idk, namek = KEY[view]

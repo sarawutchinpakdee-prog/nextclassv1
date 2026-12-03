@@ -30,6 +30,8 @@ interface Props {
   lockedPerspective?: Perspective;
   exportFormats?: ExportFormat[];
   onExport?: (fmt: ExportFormat, view: ExportView) => Promise<void>;
+  /** Staff only: also offer the plain id CSV (group_id, timeslot_id, subject_id, teacher_id, room_id). */
+  rawExport?: boolean;
   toolbarExtra?: ReactNode;
   /** Admin only: save a subject's colour (null = automatic colour). Returns the new subject -> colour map. */
   onSubjectColor?: (subjectId: string, color: string | null) => Promise<Record<string, string>>;
@@ -88,7 +90,7 @@ function useHighlight(entries: Entry[]) {
   return { sel, setSel, mode, setMode, rel, counts };
 }
 
-export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, toolbarExtra, onSubjectColor, marks,
+export default function TimetableExplorer({ data, filters, onFilters, lockedPerspective, exportFormats = [], onExport, rawExport, toolbarExtra, onSubjectColor, marks,
   defaultPerspective, defaultEntity, viewer, onSheetSettings, perspectives, fixedEntities, exportViews }: Props) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "day" : "week"));
@@ -464,6 +466,18 @@ export default function TimetableExplorer({ data, filters, onFilters, lockedPers
             </div>
           ))}
         </div>
+        {rawExport && (
+          <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-sage-100 bg-white/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-ink-700">ข้อมูลดิบ (รหัส)</div>
+              <div className="text-xs text-ink-500">group_id, timeslot_id, subject_id, teacher_id, room_id — ไว้ตรวจหรือนำไปใช้ต่อ</div>
+            </div>
+            <button disabled={!exportFormats.includes("csv") || !!exporting} onClick={() => doExport("csv", "raw")}
+              className="btn btn-ghost px-3 py-1.5 text-xs">
+              {exporting === "csv-raw" ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} CSV
+            </button>
+          </div>
+        )}
         {exportErr && <p className="mt-3 text-sm text-rose-600">{exportErr}</p>}
         {exportFormats.length < 3 && <p className="mt-3 text-xs text-ink-400">รูปแบบที่มีรูปกุญแจไม่ได้รับอนุญาตสำหรับบทบาทนี้</p>}
       </Modal>
