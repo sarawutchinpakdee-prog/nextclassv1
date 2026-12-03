@@ -9,7 +9,8 @@ const key = (d: string, p: number) => `${d}-${p}`;
 
 /** Grid (days x periods) for one teacher: click or drag over the periods the teacher cannot teach, then save.
  * Saved as ordinary hard "unavailable" rows of constraints.csv, which the solver and validator already read. */
-export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId: string; isAdmin: boolean }) {
+export default function TeacherAvailability({ teacherId, isAdmin, kind = "teacher" }: { teacherId: string; isAdmin: boolean; kind?: "teacher" | "room" }) {
+  const room = kind === "room";
   const [data, setData] = useState<Availability | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -20,12 +21,12 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
 
   const load = () => {
     setErr(null); setData(null);
-    planningApi.availability(teacherId).then((d) => {
+    (room ? planningApi.roomAvailability(teacherId) : planningApi.availability(teacherId)).then((d) => {
       const s = new Set(d.unavailable.map((c) => key(c.day, c.period)));
       setData(d); setSel(new Set(s)); setSaved(s);
     }).catch((e) => setErr(e.message));
   };
-  useEffect(load, [teacherId]);
+  useEffect(load, [teacherId, kind]);
   useEffect(() => {
     const up = () => { drag.current = null; };
     window.addEventListener("mouseup", up);
@@ -48,13 +49,17 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
     setSel((prev) => { const n = new Set(prev); ks.forEach((k) => (all ? n.delete(k) : n.add(k))); return n; });
   };
 
+  const allKeys = useMemo(() => [...teaching], [teaching]);
+  const allClosed = allKeys.length > 0 && allKeys.every((k) => sel.has(k));
+  const toggleAll = () => setSel(allClosed ? new Set() : new Set(allKeys));
+
   const save = async () => {
     setBusy(true);
     try {
       const cells = [...sel].map((k) => { const i = k.lastIndexOf("-"); return { day: k.slice(0, i), period: Number(k.slice(i + 1)) }; });
-      const r = await planningApi.saveAvailability(teacherId, cells);
+      const r = await (room ? planningApi.saveRoomAvailability(teacherId, cells) : planningApi.saveAvailability(teacherId, cells));
       setSaved(new Set(sel));
-      setToast({ kind: "success", message: `บันทึกแล้ว ${r.saved} คาบ — มีผลตอนสั่งจัดตารางครั้งถัดไป` });
+      setToast({ kind: "success", message: `บันทึกแล้ว ${room ? "ปิดห้อง" : "ไม่ว่าง"} ${r.saved} คาบ — มีผลตอนสั่งจัดตารางครั้งถัดไป` });
     } catch (e) {
       setToast({ kind: "error", message: `บันทึกไม่สำเร็จ: ${(e as Error).message}` });
     } finally { setBusy(false); }
@@ -62,10 +67,11 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
 
   return (
     <Card className="mt-4" delay={0.05}>
-      <CardHeader icon={CalendarX2} title={data ? `เวลาที่ไม่ว่าง — ${data.teacher.name} (${data.teacher.id})` : "เวลาที่ไม่ว่างของครู"}
-        subtitle={isAdmin ? "คลิกหรือลากผ่านช่องคาบที่ครูไม่ว่าง (คลิกชื่อวันเพื่อเลือกทั้งวัน) แล้วกดบันทึก" : "ดูได้อย่างเดียว — เฉพาะผู้ดูแลระบบที่แก้ไขได้"}
+      <CardHeader icon={CalendarX2} title={data ? `${room ? "เปิด/ปิดห้อง" : "เวลาที่ไม่ว่าง"} — ${data.teacher.name} (${data.teacher.id})` : room ? "เปิด/ปิดห้อง" : "เวลาที่ไม่ว่างของครู"}
+        subtitle={isAdmin ? (room ? "คลิกหรือลากผ่านช่องคาบที่ปิดห้อง (คลิกชื่อวันเพื่อปิดทั้งวัน หรือกด \"ปิดทั้งสัปดาห์\") แล้วกดบันทึก" : "คลิกหรือลากผ่านช่องคาบที่ครูไม่ว่าง (คลิกชื่อวันเพื่อเลือกทั้งวัน) แล้วกดบันทึก") : "ดูได้อย่างเดียว — เฉพาะผู้ดูแลระบบที่แก้ไขได้"}
         action={isAdmin && data ? (
           <div className="flex gap-2">
+            {room && <button className="btn-ghost" disabled={busy} onClick={toggleAll}>{allClosed ? "เปิดทั้งสัปดาห์" : "ปิดทั้งสัปดาห์"}</button>}
             <button className="btn-ghost" disabled={!dirty || busy} onClick={() => setSel(new Set(saved))}><RotateCcw size={15} /> ยกเลิก</button>
             <button className="btn-primary" disabled={!dirty || busy} onClick={save}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} บันทึก
@@ -103,14 +109,14 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
                       return (
                         <td key={p} className="p-0.5">
                           <button type="button" aria-pressed={on} disabled={!isAdmin}
-                            title={on ? "ไม่ว่าง" : soft.has(k) ? "ไม่สะดวก (soft)" : "ว่าง"}
+                            title={on ? (room ? "ปิด" : "ไม่ว่าง") : soft.has(k) ? "ไม่สะดวก (soft)" : room ? "เปิด" : "ว่าง"}
                             onMouseDown={(e) => { e.preventDefault(); drag.current = !on; paint(k, !on); }}
                             onMouseEnter={() => { if (drag.current !== null) paint(k, drag.current); }}
                             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); paint(k, !on); } }}
                             className={cn("relative h-9 w-14 rounded-lg border text-[11px] font-semibold transition",
                               on ? "border-rose-300 bg-rose-100 text-rose-700" : "border-sage-100 bg-white/70 text-ink-400",
                               isAdmin && !on && "hover:border-rose-200 hover:bg-rose-50")}>
-                            {on ? "ไม่ว่าง" : ""}
+                            {on ? (room ? "ปิด" : "ไม่ว่าง") : ""}
                             {soft.has(k) && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400" />}
                           </button>
                         </td>
@@ -122,7 +128,7 @@ export default function TeacherAvailability({ teacherId, isAdmin }: { teacherId:
             </table>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-rose-200 align-middle" />ไม่ว่าง ({sel.size} คาบ)</span>
+            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-rose-200 align-middle" />{room ? "ปิดห้อง" : "ไม่ว่าง"} ({sel.size} คาบ)</span>
             {soft.size > 0 && <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" />ไม่สะดวกแบบ soft (แก้ใน constraints.csv)</span>}
             {dirty && <span className="font-semibold text-amber-600">ยังไม่ได้บันทึก</span>}
           </div>

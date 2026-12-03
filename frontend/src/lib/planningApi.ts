@@ -56,6 +56,9 @@ export const planningApi = {
   availability: (tid: string) => call<Availability>(`/planning/teachers/${encodeURIComponent(tid)}/availability`),
   saveAvailability: (tid: string, cells: { day: string; period: number }[]) =>
     call<{ saved: number }>(`/planning/teachers/${encodeURIComponent(tid)}/availability`, "PUT", { cells }),
+  roomAvailability: (rid: string) => call<Availability>(`/planning/rooms/${encodeURIComponent(rid)}/availability`),
+  saveRoomAvailability: (rid: string, cells: { day: string; period: number }[]) =>
+    call<{ saved: number }>(`/planning/rooms/${encodeURIComponent(rid)}/availability`, "PUT", { cells }),
   templates: () => call<{ templates: ActivityTemplate[] }>("/planning/activity-templates"),
   previewActivity: (body: { key: string; day?: string; periods?: number[] }) =>
     call<ActivityPreview>("/planning/activity-templates/preview", "POST", body),

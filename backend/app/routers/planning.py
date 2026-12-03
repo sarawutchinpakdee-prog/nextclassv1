@@ -49,9 +49,16 @@ def _teacher_or_404(db: Session, tid: str) -> models.Teacher:
     return t
 
 
-def _rows(db: Session, tid: str) -> list[models.Constraint]:
+def _room_or_404(db: Session, rid: str) -> models.Room:
+    r = db.get(models.Room, rid)
+    if r is None:
+        raise HTTPException(404, f"ไม่พบห้อง {rid}")
+    return r
+
+
+def _rows(db: Session, tid: str, target: str = "teacher") -> list[models.Constraint]:
     return list(db.scalars(select(models.Constraint).where(models.Constraint.constraint_type == "unavailable",
-                                                           models.Constraint.target_type == "teacher",
+                                                           models.Constraint.target_type == target,
                                                            models.Constraint.target_id == tid)).all())
 
 
@@ -63,23 +70,19 @@ def _cells_of(row: models.Constraint, grid: dict) -> list[tuple[str, int]]:
     return [(row.day, p) for p in grid["periods"] if f"{row.day}-{p}" in grid["teaching"]]   # whole day
 
 
-@router.get("/teachers/{tid}/availability", dependencies=[Depends(current_user)])
-def get_availability(tid: str, db: Session = Depends(get_db)) -> dict:
-    t = _teacher_or_404(db, tid)
+def _get_blocked(db: Session, tid: str, target: str) -> dict:
     grid = _grid(db)
     blocked, soft = [], []
-    for r in _rows(db, tid):
+    for r in _rows(db, tid, target):
         for d, p in _cells_of(r, grid):
             item = {"day": d, "period": p, "constraint_id": r.constraint_id, "note": r.note}
             (blocked if (r.priority or "hard") == "hard" else soft).append(item)
-    return {"teacher": {"id": t.teacher_id, "name": t.name}, **grid, "unavailable": blocked, "soft_unavailable": soft}
+    return {**grid, "unavailable": blocked, "soft_unavailable": soft}
 
 
-@router.put("/teachers/{tid}/availability", dependencies=[Depends(require_admin)])
-def put_availability(tid: str, body: AvailabilityIn, db: Session = Depends(get_db)) -> dict:
-    """Replace the teacher's HARD 'unavailable' rows with one row per selected cell (soft rows are kept).
+def _put_blocked(db: Session, tid: str, body: AvailabilityIn, target: str) -> list[str]:
+    """Replace the target's HARD 'unavailable' rows with one row per selected cell (soft rows are kept).
     A cell that stays selected keeps its old note; whole-day rows become one row per period."""
-    _teacher_or_404(db, tid)
     grid = _grid(db)
     wanted: dict[tuple[str, int], None] = {}
     for c in body.cells:
@@ -90,7 +93,7 @@ def put_availability(tid: str, body: AvailabilityIn, db: Session = Depends(get_d
             raise HTTPException(422, f"{day} คาบ {c.period} ไม่ใช่คาบเรียน")
         wanted[(day, c.period)] = None
     old_notes: dict[tuple[str, int], str | None] = {}
-    for r in _rows(db, tid):
+    for r in _rows(db, tid, target):
         if (r.priority or "hard") != "hard":
             continue
         for cell in _cells_of(r, grid):
@@ -99,24 +102,54 @@ def put_availability(tid: str, body: AvailabilityIn, db: Session = Depends(get_d
     db.flush()
     taken = {cid for cid in db.scalars(select(models.Constraint.constraint_id)).all()}
     created = []
+    prefix = "UA" if target == "teacher" else "RU"
+    default_note = "ไม่ว่าง (กำหนดจากตารางในหน้าครู)" if target == "teacher" else "ปิดห้อง (กำหนดจากตารางในหน้าห้อง)"
     for day, period in wanted:
-        base = f"UA-{tid}-{day}{period}"[:32]
+        base = f"{prefix}-{tid}-{day}{period}"[:32]
         cid, n = base, 1
         while cid in taken:
             n += 1
             cid = f"{base[:28]}-{n}"
         taken.add(cid)
         note = body.note if body.note is not None and (day, period) not in old_notes else old_notes.get((day, period))
-        db.add(models.Constraint(constraint_id=cid, constraint_type="unavailable", target_type="teacher", target_id=tid,
-                                 day=day, period=period, value=None, priority="hard",
-                                 note=note or "ไม่ว่าง (กำหนดจากตารางในหน้าครู)"))
+        db.add(models.Constraint(constraint_id=cid, constraint_type="unavailable", target_type=target, target_id=tid,
+                                 day=day, period=period, value=None, priority="hard", note=note or default_note))
         created.append(cid)
     db.flush()
     _gate(db)
     db.add(models.ImportLog(source="planning", datasets="constraints", rows_imported=len(created), errors=0, warnings=0,
                             status="success"))
     db.commit()
+    return created
+
+
+@router.get("/teachers/{tid}/availability", dependencies=[Depends(current_user)])
+def get_availability(tid: str, db: Session = Depends(get_db)) -> dict:
+    t = _teacher_or_404(db, tid)
+    return {"teacher": {"id": t.teacher_id, "name": t.name}, **_get_blocked(db, tid, "teacher")}
+
+
+@router.put("/teachers/{tid}/availability", dependencies=[Depends(require_admin)])
+def put_availability(tid: str, body: AvailabilityIn, db: Session = Depends(get_db)) -> dict:
+    _teacher_or_404(db, tid)
+    created = _put_blocked(db, tid, body, "teacher")
     return {"teacher_id": tid, "saved": len(created), "constraint_ids": sorted(created),
+            "saved_at": datetime.now(timezone.utc).isoformat()}
+
+
+# Room open / closed: the same grid, stored as hard 'unavailable' rows with target_type "room" (RU-<room>-<slot>).
+# Closing every teaching period closes the room for the whole week; the solver and validator already read these rows.
+@router.get("/rooms/{rid}/availability", dependencies=[Depends(current_user)])
+def get_room_availability(rid: str, db: Session = Depends(get_db)) -> dict:
+    r = _room_or_404(db, rid)
+    return {"teacher": {"id": r.room_id, "name": r.name}, **_get_blocked(db, rid, "room")}
+
+
+@router.put("/rooms/{rid}/availability", dependencies=[Depends(require_admin)])
+def put_room_availability(rid: str, body: AvailabilityIn, db: Session = Depends(get_db)) -> dict:
+    _room_or_404(db, rid)
+    created = _put_blocked(db, rid, body, "room")
+    return {"room_id": rid, "saved": len(created), "constraint_ids": sorted(created),
             "saved_at": datetime.now(timezone.utc).isoformat()}
 
 

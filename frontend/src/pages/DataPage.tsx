@@ -25,6 +25,11 @@ export default function DataPage() {
   const perms = usePerms();
   const [teacherSel, setTeacherSel] = useState<string | null>(null);
   const isTeachers = active === "teachers";
+  const isRooms = active === "rooms";
+  const [roomSel, setRoomSel] = useState<string | null>(null);
+  const pickable = isTeachers || isRooms;
+  const pkOf = (r: Record<string, unknown>) => String(isRooms ? r.room_id : r.teacher_id);
+  const sel = isRooms ? roomSel : teacherSel;
 
   return (
     <>
@@ -78,10 +83,10 @@ export default function DataPage() {
                   <tbody className="divide-y divide-sage-50 bg-white/60">
                     {rows.data.rows.map((r, i) => (
                       <tr key={String(r[spec.primary_key] ?? i)}
-                        onClick={isTeachers ? () => setTeacherSel(String(r.teacher_id)) : undefined}
-                        title={isTeachers ? "คลิกเพื่อกำหนดเวลาที่ไม่ว่าง" : undefined}
-                        className={cn("transition hover:bg-sage-50/60", isTeachers && "cursor-pointer",
-                          isTeachers && teacherSel === String(r.teacher_id) && "bg-sage-100/70")}>
+                        onClick={pickable ? () => (isRooms ? setRoomSel(pkOf(r)) : setTeacherSel(pkOf(r))) : undefined}
+                        title={isRooms ? "คลิกเพื่อกำหนดเวลาเปิด/ปิดห้อง" : isTeachers ? "คลิกเพื่อกำหนดเวลาที่ไม่ว่าง" : undefined}
+                        className={cn("transition hover:bg-sage-50/60", pickable && "cursor-pointer",
+                          pickable && sel === pkOf(r) && "bg-sage-100/70")}>
                         {spec.columns.map((c) => <td key={c.name} className={cn("whitespace-nowrap px-3 py-2", c.name === spec.primary_key && "font-semibold text-ink-900")}>{fmt(c.name, r[c.name])}</td>)}
                       </tr>
                     ))}
@@ -93,6 +98,10 @@ export default function DataPage() {
           {isTeachers && rows.data && rows.data.rows.length > 0 && !teacherSel && (
             <p className="mt-3 text-xs text-ink-500">คลิกแถวครูเพื่อกำหนดคาบที่ครูไม่ว่างด้วยตาราง (ไม่ต้องเขียน constraints.csv เอง)</p>
           )}
+          {isRooms && rows.data && rows.data.rows.length > 0 && !roomSel && (
+            <p className="mt-3 text-xs text-ink-500">คลิกแถวห้องเพื่อกำหนดคาบที่ปิดห้อง (ซ่อมแซม/ไม่ใช้งาน) หรือปิดทั้งสัปดาห์ — ตัวจัดตารางจะไม่ใช้ห้องในคาบที่ปิด</p>
+          )}
+          {isRooms && roomSel && <TeacherAvailability kind="room" teacherId={roomSel} isAdmin={perms.isAdmin} />}
           {isTeachers && teacherSel && <TeacherAvailability teacherId={teacherSel} isAdmin={perms.isAdmin} />}
           {active === "constraints" && <ActivityTemplates isAdmin={perms.isAdmin} onChanged={() => { void rows.reload(); void specs.reload(); }} />}
         </Card>
