@@ -221,6 +221,8 @@ bash ./migrate-from-supabase.sh
 4. กลับไปที่ Cloudflare → **Public Hostname → Add**: Subdomain `nextclass` · Domain `rvc.ac.th` · Service **HTTP** · URL **`caddy:8081`**
 5. เปิด `https://nextclass.rvc.ac.th` จากมือถือ (4G) ได้เลย
 
+ถ้า cloudflared รันอยู่**อีกเครื่อง**ในแลน ข้ามข้อ 3 แล้วใช้ `bash ./tunnel-setup.sh remote` และให้ข้อ 4 ชี้ไปที่ `192.168.100.133:8081` แทน (ดูหัวข้อ "กรณี cloudflared อยู่อีกเครื่อง" ใน TUNNEL_CLOUDFLARE.md)
+
 > ถ้าต้องการให้เฉพาะคนในโรงเรียน ข้ามขั้นนี้ไปได้เลย
 
 ---

@@ -54,9 +54,12 @@ services:
       - app
     ports:
       - "${HTTP_PORT:-80}:80"
-    # 8081 = ทางเข้าของ tunnel ใช้ภายใน docker เท่านั้น (ไม่ publish ออกวงแลน)
-    expose:
-      - "8081"
+      # 8081 = ทางเข้าของ Cloudflare Tunnel  ค่าเดิมเปิดแค่ในเครื่อง (127.0.0.1)
+      # ถ้า cloudflared อยู่อีกเครื่อง: tunnel-setup.sh remote จะตั้ง TUNNEL_BIND=0.0.0.0 ให้เครื่องในแลนเข้าได้
+      - "${TUNNEL_BIND:-127.0.0.1}:${TUNNEL_PORT:-8081}:8081"
+    environment:
+      # IP ที่ยอมให้เข้าพอร์ต tunnel (คั่นด้วยช่องว่าง) private_ranges = ทุกเครื่องในแลน + docker
+      TUNNEL_ALLOWED_IPS: ${TUNNEL_ALLOWED_IPS:-private_ranges}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data

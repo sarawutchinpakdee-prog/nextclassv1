@@ -56,6 +56,10 @@ rand() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-"$1";
 ADMIN_PW=""
 if [ -f .env ]; then
   echo ".env มีอยู่แล้ว — ใช้ค่าเดิม (ไม่สุ่มใหม่)"
+  # เพิ่มค่าตั้งค่าใหม่ที่ .env เดิมยังไม่มี
+  grep -E '^[A-Z_]+=' .env.example | while IFS= read -r line; do
+    grep -q "^${line%%=*}=" .env || echo "$line" >> .env
+  done
 else
   cp .env.example .env
   ADMIN_PW="Nc-$(rand 6)-$(rand 6)-$(rand 4)"

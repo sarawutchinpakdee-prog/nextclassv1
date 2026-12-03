@@ -1,7 +1,7 @@
 # Caddy หน้าบ้าน: รับคำขอแล้วส่งต่อไปที่แอป, บีบอัดไฟล์ให้โหลดเร็วขึ้น
 #   :80   = ครูในโรงเรียนเข้าตรงด้วย http://IP-เครื่อง
-#   :8081 = ทางเข้าของ Cloudflare Tunnel เท่านั้น (ไม่ได้เปิดออกนอกเครื่อง เปิดถึงได้เฉพาะใน docker)
-#           HTTPS ทำที่ Cloudflare แล้ว ตรงนี้จึงเป็น http ธรรมดาภายในเครื่อง
+#   :8081 = ทางเข้าของ Cloudflare Tunnel เท่านั้น  (cloudflared ใน docker เครื่องนี้ หรือ cloudflared อีกเครื่องในแลน)
+#           รับเฉพาะ IP ใน TUNNEL_ALLOWED_IPS (.env)  HTTPS ทำที่ Cloudflare แล้ว ตรงนี้จึงเป็น http ธรรมดา
 
 (nextclass) {
 	encode zstd gzip
@@ -34,6 +34,9 @@
 
 :8081 {
 	import nextclass
+	# เครื่องอื่นที่ไม่ใช่ cloudflared ห้ามเข้าทางนี้ (กันการปลอม IP ผู้ใช้)
+	@notTunnel not remote_ip {$TUNNEL_ALLOWED_IPS:private_ranges}
+	respond @notTunnel "Forbidden: tunnel port only" 403
 	# บังคับ HTTPS ฝั่งเบราว์เซอร์ (Cloudflare เป็นคนถือใบรับรอง)
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy app:8000 {

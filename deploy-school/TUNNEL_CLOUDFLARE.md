@@ -137,6 +137,45 @@ nslookup -type=NS rvc.ac.th
 
 ---
 
+## กรณี cloudflared อยู่อีกเครื่อง (ไม่ได้รันใน CT nextclass)
+
+ถ้าโรงเรียนมีเครื่องที่รัน cloudflared อยู่แล้ว (เช่นเครื่องที่ใช้เปิด tunnel ให้ระบบอื่นด้วย) ไม่ต้องทำขั้น ค.
+cloudflared เครื่องนั้นเรียก `caddy:8081` ไม่ได้ เพราะชื่อนี้ใช้ได้แค่ใน docker ของ CT nextclass (เรียกแล้วจะได้ **502 Bad Gateway**)
+ต้องเปิดพอร์ต tunnel ของ CT ให้เครื่องนั้นเข้าได้ และให้ Cloudflare ชี้ไปที่ **IP:พอร์ต ของ CT** แทน
+
+1. หา IP ของเครื่องที่รัน cloudflared (บนเครื่องนั้นพิมพ์ `hostname -I` หรือ `ipconfig` ถ้าเป็น Windows)
+2. ใน Console ของ CT nextclass:
+
+   ```bash
+   cd /opt/nextclass/deploy-school
+   bash ./update.sh
+   bash ./tunnel-setup.sh remote
+   ```
+
+   - ถามว่า **IP ของเครื่องที่รัน cloudflared** → ใส่ IP จากข้อ 1 (ถ้าไม่แน่ใจ กด Enter = ยอมทุกเครื่องในแลน)
+   - ถามว่า **พอร์ต** → กด Enter ใช้ `8081` (หรือเลขที่ตั้งไว้ใน Cloudflare แล้ว แต่ห้ามซ้ำกับ 80)
+   - สคริปต์จะเปิดพอร์ตแล้วแสดงค่าที่ต้องใส่ใน Cloudflare
+3. ใน Cloudflare → tunnel ของเครื่องนั้น → **Public Hostname** ของ `nextclass.rvc.ac.th` → Edit
+
+   | ช่อง | ค่าที่ใส่ |
+   |---|---|
+   | Service · Type | **HTTP** |
+   | Service · URL | **`192.168.100.133:8081`** (IP ของ CT : พอร์ตจากข้อ 2) |
+
+4. ทดสอบจากเครื่องที่รัน cloudflared: `curl -I http://192.168.100.133:8081` ต้องได้ `HTTP/1.1 200`
+   (ถ้าได้ `403` แปลว่า IP ที่ใส่ในข้อ 2 ไม่ตรง รัน `bash ./tunnel-setup.sh remote` ใหม่แล้วกด Enter ตอนถาม IP)
+
+**ต้องเปิดไฟร์วอลล์อะไรเพิ่มไหม**
+
+- ที่เราเตอร์/อินเทอร์เน็ต **ไม่ต้องเปิดอะไร** cloudflared เป็นฝ่ายต่อออกไปหา Cloudflare เอง
+- ในแลน ต้องให้ **เครื่อง cloudflared → 192.168.100.133 พอร์ต TCP 8081** ผ่านได้
+  ปกติผ่านได้อยู่แล้วถ้าอยู่วงเดียวกัน ถ้าเปิด **Proxmox Firewall** ของ CT ไว้ (CT → Firewall → Options → Firewall = Yes)
+  ให้เพิ่มกฎ **Add → Direction in · Action ACCEPT · Protocol tcp · Dest. port 8081 · Source IP เครื่อง cloudflared**
+  ถ้าอยู่คนละวง (VLAN) ให้ฝ่ายไอทีอนุญาตเส้นทางนี้ที่ไฟร์วอลล์ภายใน
+- พอร์ต 8081 ไม่ต้องเปิดให้ครูทั่วไป และจะตอบ `403` กับเครื่องอื่นที่ไม่ใช่ cloudflared (กันการปลอม IP)
+
+---
+
 ## จ. ทดสอบ
 
 1. ปิด Wi-Fi ที่มือถือ (ใช้ 4G/5G) แล้วเปิด **https://nextclass.rvc.ac.th** — ต้องเห็นหน้าเข้าสู่ระบบ และมีรูปกุญแจ
@@ -160,6 +199,7 @@ nslookup -type=NS rvc.ac.th
 | ต้องการ | คำสั่ง |
 |---|---|
 | ดูว่า tunnel ต่ออยู่ไหม | `bash ./tunnel-setup.sh status` |
+| cloudflared อยู่อีกเครื่อง: เปิดพอร์ตให้ | `bash ./tunnel-setup.sh remote` |
 | ปิดการเข้าจากนอกโรงเรียน | `bash ./tunnel-setup.sh off` |
 | เปิดอีกครั้ง (ใช้ token เดิม) | `bash ./tunnel-setup.sh` แล้วกด Enter |
 | เปลี่ยน token ใหม่ | `bash ./tunnel-setup.sh` แล้ววาง token ใหม่ |
@@ -173,7 +213,8 @@ tunnel เปิดเองทุกครั้งที่ CT รีบูต
 | Cloudflare ขึ้น tunnel **INACTIVE / DOWN** | `bash ./tunnel-setup.sh status` ดู log · ลอง `bash ./tunnel-setup.sh http2` · ให้ไอทีเปิดออกพอร์ต 7844 |
 | สคริปต์บอก `ไม่รับ token` | คัดลอกใหม่จากหน้า tunnel (Configure → ดูคำสั่งติดตั้ง) แล้วรันใหม่ |
 | สคริปต์บอก `Caddyfile ไม่มีพอร์ต 8081` | ยังไม่ได้อัปเดตโค้ด → `bash ./update.sh` ก่อน |
-| เปิดเว็บแล้วขึ้น **502 Bad Gateway** (หน้าของ Cloudflare) | Service URL ผิด ต้องเป็น `HTTP` + `caddy:8081` · หรือแอปยังไม่เปิด `docker compose ps` |
+| เปิดเว็บแล้วขึ้น **502 Bad Gateway** (หน้าของ Cloudflare) | cloudflared ใน CT: Service ต้องเป็น `HTTP` + `caddy:8081` · cloudflared อยู่อีกเครื่อง: ต้องเป็น `HTTP` + `192.168.100.133:8081` และรัน `tunnel-setup.sh remote` แล้ว · หรือแอปยังไม่เปิด `docker compose ps` |
+| ได้ **Forbidden: tunnel port only** | IP เครื่อง cloudflared ไม่ตรงกับที่ตั้งไว้ → `bash ./tunnel-setup.sh remote` ใหม่ |
 | ขึ้น **DNS_PROBE / ไม่พบเว็บไซต์** | โดเมนยังไม่ Active บน Cloudflare หรือ DNS ยังไม่กระจาย รอ 5-30 นาที |
 | ขึ้น **Error 524** ตอนสั่งจัดตาราง | Cloudflare ฟรีรอได้ไม่เกิน 100 วินาที ให้ `SOLVER_TIME_LIMIT_SECONDS` ใน `.env` ไม่เกิน 80 แล้ว `docker compose up -d` (หรือสั่งจัดตารางจากในโรงเรียน) |
 | ในโรงเรียนเข้าไม่ได้หลังทำ | tunnel ไม่ได้แตะทาง :80 ดู `docker compose ps` และ `docker compose logs caddy --tail 30` |
