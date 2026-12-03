@@ -206,13 +206,137 @@ def to_xlsx(entries: list[dict[str, Any]], view: View, lk: Lookups, meta: dict[s
     return buf.getvalue()
 
 
-# ------------------------------------------------------------------------------------------- PDF
-def to_pdf(entries: list[dict[str, Any]], view: View, lk: Lookups, meta: dict[str, Any]) -> bytes:
-    from fpdf import FPDF
-    from fpdf.enums import WrapMode
+# ------------------------------------------------------------------------------------------- sheet layout
+# The PDF draws the same college-style sheet as the web (frontend TimetableSheet.tsx): school header + subject
+# table on top, then a day x period grid where a lesson over consecutive periods is one merged cell, coloured by
+# subject. Keep the two in step when either changes.
 
+# light-theme shades of the web palette (frontend/src/index.css .sc-*): (background, border, accent)
+SC_PRINT: dict[str, tuple[tuple[int, int, int], ...]] = {
+    "rose": ((255, 228, 230), (253, 164, 175), (244, 63, 94)),
+    "orange": ((255, 237, 213), (253, 186, 116), (249, 115, 22)),
+    "amber": ((254, 243, 199), (252, 211, 77), (217, 119, 6)),
+    "lime": ((236, 252, 203), (190, 242, 100), (101, 163, 13)),
+    "emerald": ((209, 250, 229), (110, 231, 183), (16, 185, 129)),
+    "teal": ((204, 251, 241), (94, 234, 212), (20, 184, 166)),
+    "cyan": ((207, 250, 254), (103, 232, 249), (6, 182, 212)),
+    "sky": ((224, 242, 254), (125, 211, 252), (14, 165, 233)),
+    "indigo": ((224, 231, 255), (165, 180, 252), (99, 102, 241)),
+    "violet": ((237, 233, 254), (196, 181, 253), (139, 92, 246)),
+    "fuchsia": ((250, 232, 255), (240, 171, 252), (217, 70, 239)),
+    "stone": ((231, 229, 228), (168, 162, 158), (120, 113, 108)),
+}
+BREAK_TH = {"lunch": "พักกลางวัน", "break": "พัก", "activity": "กิจกรรม"}
+
+
+def _sheet_lines(e: dict[str, Any], view: View) -> tuple[str, str, str]:
+    """The three lines of a lesson cell, as on the web sheet; what the page's owner implies is left out."""
+    if view == "teacher":
+        return e["subject_id"], e["room_name"], e["class_name"]
+    if view == "room":
+        return e["subject_id"], e["class_name"], e["teacher_name"]
+    return e["subject_id"], e["room_name"], e["teacher_name"]
+
+
+def _runs(cells: dict[tuple[str, int], list[dict[str, Any]]], day: str,
+          periods: list[int]) -> list[tuple[int, int, list[dict[str, Any]]]]:
+    """One day row as (first period index, span, entries); the same lessons in consecutive periods merge."""
+    def key(es: list[dict[str, Any]]) -> tuple:
+        return tuple(sorted((e["assignment_id"], e["room_id"]) for e in es))
+
+    out = []
+    i = 0
+    while i < len(periods):
+        es = sorted(cells.get((day, periods[i]), []), key=lambda e: (e["subject_id"], e["class_id"]))
+        j = i
+        if es:
+            k = key(es)
+            while (j + 1 < len(periods) and periods[j + 1] == periods[j] + 1
+                   and key(cells.get((day, periods[j + 1]), [])) == k):
+                j += 1
+        out.append((i, j - i + 1, es))
+        i = j + 1
+    return out
+
+
+def _period_time(lk: Lookups, p: int) -> str:
+    s = (next((x for x in lk.slots if x.period == p and x.slot_type == "class"), None)
+         or next((x for x in lk.slots if x.period == p), None))
+    return f"{s.start_time} - {s.end_time}" if s else ""
+
+
+def _subject_rows(es: list[dict[str, Any]], lk: Lookups) -> list[dict[str, Any]]:
+    """Subject table rows: ท. / ป. counted from theory / practical periods, น. = credits, ชม. = periods."""
+    rows: dict[str, dict[str, Any]] = {}
+    for e in es:
+        r = rows.setdefault(e["subject_id"], {"id": e["subject_id"], "name": e["subject_name"], "t": 0, "p": 0})
+        r["p" if e["course_type"] == "practical" else "t"] += 1
+    out = []
+    for sid in sorted(rows):
+        s = lk.subjects.get(sid)
+        out.append({**rows[sid], "credits": (s.credits if s is not None else "") or "",
+                    "hours": rows[sid]["t"] + rows[sid]["p"]})
+    return out
+
+
+def _owner_info(view: View, gid: str, name: str, es: list[dict[str, Any]], lk: Lookups, term: str) -> list[tuple[str, str]]:
+    info = [("ภาคเรียนที่", term or "-")]
+    if view == "group":
+        info.append(("กลุ่มเรียน", name))
+        c = lk.classes.get(gid)
+        if c is not None and c.grade_level:
+            info.append(("ระดับชั้น", c.grade_level))
+        hr = lk.teachers.get(c.homeroom_teacher_id) if c is not None and c.homeroom_teacher_id else None
+        info.append(("ครูที่ปรึกษา", hr.name if hr else "-"))
+    elif view == "teacher":
+        info += [("ชื่อ-สกุล", name), ("รหัสครู", gid)]
+        t = lk.teachers.get(gid)
+        if t is not None and t.department:
+            info.append(("แผนก", t.department))
+    else:
+        info.append(("ห้อง", name))
+        if es and es[0].get("building"):
+            info.append(("อาคาร", es[0]["building"]))
+    return info
+
+
+def _logo_bytes(logo: str) -> bytes | None:
+    """The Admin's logo (a data URL) or the bundled Next Class mark; None when neither can be read."""
+    import base64
+
+    if logo.startswith("data:") and "," in logo:
+        try:
+            return base64.b64decode(logo.split(",", 1)[1])
+        except Exception:
+            return None
+    from .config import get_settings
+
+    settings = get_settings()
+
+    root = Path(__file__).resolve().parents[2]
+    candidates = [Path(settings.frontend_dist) / "logo-mark.png"] if settings.frontend_dist else []
+    candidates += [root / "frontend" / "public" / "logo-mark.png", root / "frontend" / "dist" / "logo-mark.png"]
+    for p in candidates:
+        if p.is_file():
+            return p.read_bytes()
+    return None
+
+
+# ------------------------------------------------------------------------------------------- PDF
+def to_pdf(entries: list[dict[str, Any]], view: View, lk: Lookups, meta: dict[str, Any],
+           sheet: dict[str, Any] | None = None, colors: dict[str, str] | None = None) -> bytes:
+    """A4 landscape, one sheet per group / teacher / room, drawn like the web timetable sheet.
+
+    `sheet` = header settings (school_name, term, logo, assembly_label, assembly_time); `colors` = subject -> palette key.
+    """
+    from fpdf import FPDF
+
+    st = {"school_name": "", "term": "", "logo": "", "assembly_label": "กิจกรรมหน้าเสาธง", "assembly_time": "",
+          **(sheet or {})}
+    colors = colors or {}
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_auto_page_break(False)
+    pdf.set_margins(8, 8, 8)
     pdf.add_font("Sarabun", "", str(FONT_DIR / "Sarabun-Regular.ttf"))
     pdf.add_font("Sarabun", "B", str(FONT_DIR / "Sarabun-Bold.ttf"))
     try:
@@ -223,63 +347,232 @@ def to_pdf(entries: list[dict[str, Any]], view: View, lk: Lookups, meta: dict[st
     pdf.set_creator("Next Class")
     grid_view: View = "group" if view == "full" else view
     grids = _grids(entries, grid_view)
-    periods = _period_header(lk)
+    periods = lk.periods
     days = lk.days
-    stype = {(s.day, s.period): s.slot_type for s in lk.slots}
+    slot_type = {(s.day, s.period): s.slot_type for s in lk.slots}
     stamp = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M")
     ver = f"v{meta['version_no']}" if meta.get("version_no") else f"run #{meta.get('run_id')}"
     label = {"group": "กลุ่มเรียน", "teacher": "ครู", "room": "ห้อง"}[grid_view]
+    logo = _logo_bytes(st["logo"] or "")
+    assembly = (st["assembly_time"] or "").strip()
+
+    INK, SUB, MUTED, LINE, SOFT = (29, 36, 32), (60, 70, 64), (107, 117, 111), (176, 184, 178), (243, 245, 243)
+    W, H, M = 297.0, 210.0, 8.0
+    UW = W - 2 * M
+
+    def font(size: float, bold: bool = False, color: tuple[int, int, int] = INK) -> None:
+        pdf.set_font("Sarabun", "B" if bold else "", size)
+        pdf.set_text_color(*color)
+
+    def fit(text: Any, w: float) -> str:
+        text = str(text)
+        if pdf.get_string_width(text) <= w:
+            return text
+        while text and pdf.get_string_width(text + "…") > w:
+            text = text[:-1]
+        return text + "…"
+
+    def box(x: float, y: float, w: float, h: float, fill: tuple[int, int, int] | None = None,
+            line: tuple[int, int, int] = LINE, lw: float = 0.2) -> None:
+        pdf.set_line_width(lw)
+        pdf.set_draw_color(*line)
+        if fill:
+            pdf.set_fill_color(*fill)
+        pdf.rect(x, y, w, h, style="DF" if fill else "D")
+
+    # Text goes through cell(), not text(): with HarfBuzz shaping, text() places Thai marks so that copy / search /
+    # pdftotext read "จันทร์" as "จนั ทร์"; cell() keeps the text extractable.
+    pdf.c_margin = 0.3
+
+    def put(x: float, y: float, w: float, h: float, text: Any, align: str = "L") -> None:
+        """One line of text in a band, vertically centred, cut to fit."""
+        pdf.set_xy(x, y)
+        pdf.cell(w, h, fit(text, w - 0.8), align=align)
+
+    def text_c(x: float, y: float, w: float, h: float, text: Any) -> None:
+        put(x, y, w, h, text, "C")
+
+    def text_v(x: float, y: float, w: float, h: float, text: str) -> None:
+        """Text running bottom-to-top, centred in a tall box (the web's vertical labels)."""
+        # turn about the box's bottom-right corner: the unrotated band then starts there (fpdf reads a negative x
+        # as "from the right edge", so the band must not start left of the page)
+        with pdf.rotation(90, x + w, y + h):
+            put(x + w, y + h - w, h, w, text, "C")
 
     if not grids:
         pdf.add_page()
-        pdf.set_font("Sarabun", "B", 18)
+        font(18, True)
         pdf.cell(0, 12, "Next Class — ตารางเรียน", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Sarabun", "", 12)
+        font(12)
         pdf.cell(0, 8, f"ไม่มีคาบเรียนที่ตรงกับตัวกรอง ({meta.get('filters', '')})")
-    usable_w = 297 - 20
-    day_w = 22
-    col_w = (usable_w - day_w) / max(1, len(periods))
-    for _, g in grids.items():
+
+    for gid, g in grids.items():
         pdf.add_page()
-        pdf.set_margins(10, 10, 10)
-        pdf.set_xy(10, 10)
-        pdf.set_font("Sarabun", "B", 17)
-        pdf.set_text_color(42, 59, 45)
-        pdf.cell(0, 9, f"ตารางเรียน{label}: {g['name']}", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Sarabun", "", 9)
-        pdf.set_text_color(107, 117, 111)
-        n = sum(len(x) for x in g["cells"].values())
-        pdf.cell(0, 5, f"Next Class · {ver} · {n} คาบ · ตัวกรอง: {meta.get('filters', 'ทั้งหมด')} · พิมพ์เมื่อ {stamp}",
-                 new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(2)
-        pdf.set_text_color(29, 36, 32)
-        avail_h = 210 - pdf.get_y() - 12
-        row_h = max(12, min(30, (avail_h - 14) / max(1, len(days))))
-        font = 7.5 if col_w < 28 else 8.5
-        with pdf.table(col_widths=[day_w] + [col_w] * len(periods), text_align="CENTER", line_height=font * 0.45,
-                       wrapmode=WrapMode.CHAR, first_row_as_headings=True, padding=1,
-                       headings_style=__import__("fpdf").FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(74, 109, 78), size_pt=8),
-                       borders_layout="ALL", gutter_height=0) as t:
-            h = t.row(min_height=10)
-            h.cell("วัน")
-            for p, tl, _ in periods:
-                h.cell(f"คาบ {p}\n{tl}")
-            for d in days:
-                rw = t.row(min_height=row_h)
-                pdf.set_font("Sarabun", "B", 9)
-                rw.cell(DAY_TH.get(d, d), style=__import__("fpdf").FontFace(emphasis="BOLD", fill_color=(230, 237, 230), size_pt=9))
-                for p, _, _ in periods:
-                    es = g["cells"].get((d, p), [])
-                    st = stype.get((d, p))
-                    if es:
-                        rw.cell("\n".join(_cell_lines(es, grid_view)), style=__import__("fpdf").FontFace(size_pt=font))
-                    elif st not in (None, "class"):
-                        rw.cell({"lunch": "พักกลางวัน", "break": "พัก", "activity": "กิจกรรม"}.get(st, st),
-                                style=__import__("fpdf").FontFace(size_pt=font, color=(141, 150, 143), fill_color=(241, 241, 238)))
+        cells = g["cells"]
+        es_all = [e for es in cells.values() for e in es]
+
+        # ---- header: school + owner on the left, subject table on the right
+        subjects = _subject_rows(es_all, lk)
+        info = _owner_info(grid_view, gid, g["name"], es_all, lk, st["term"])
+        half = (len(subjects) + 1) // 2
+        cols = [subjects[:half], subjects[half:]] if len(subjects) > 6 else [subjects]
+        per_col = max(len(c) for c in cols)
+        sub_rh = 5.0 if per_col <= 8 else 4.2
+        head_h, left_w, logo_s = 5.5, 62.0, 15.0
+        left_h = 3 + logo_s + 1.5 + 5 + len(info) * 4.4 + 3
+        hdr_h = max(left_h, head_h + (per_col + (1 if len(cols) == 1 else 0)) * sub_rh, 30.0)
+        if len(cols) > 1:
+            hdr_h = max(hdr_h, head_h + (len(cols[-1]) + 1) * sub_rh)
+        x0, y0 = M, M
+        box(x0, y0, UW, hdr_h)
+        box(x0, y0, left_w, hdr_h)
+        if logo is not None:
+            try:
+                pdf.image(io.BytesIO(logo), x=x0 + (left_w - logo_s) / 2, y=y0 + 3, w=logo_s, h=logo_s,
+                          keep_aspect_ratio=True)
+            except Exception:  # unreadable / unsupported image: leave the space empty
+                pass
+        font(9.5, True)
+        text_c(x0, y0 + 3 + logo_s + 1, left_w, 5, st["school_name"] or "Next Class")
+        iy = y0 + 3 + logo_s + 1.5 + 5 + 1
+        for k, v in info:
+            font(8, True)
+            put(x0 + 3, iy, 21, 4.4, k)
+            font(8)
+            put(x0 + 23.7, iy, left_w - 25, 4.4, v)
+            iy += 4.4
+
+        tw = (UW - left_w) / len(cols)
+        cw = [21.0, 0.0, 6.5, 6.5, 6.5, 7.5]
+        cw[1] = tw - sum(cw)
+
+        def num(s: Any) -> float:
+            try:
+                return float(s)
+            except (TypeError, ValueError):
+                return 0.0
+
+        tc = sum(num(r["credits"]) for r in subjects)
+        totals = [str(sum(r["t"] for r in subjects)), str(sum(r["p"] for r in subjects)),
+                  str(int(tc)) if tc == int(tc) else f"{tc:.1f}", str(sum(r["hours"] for r in subjects))]
+        for ci, rows in enumerate(cols):
+            tx = x0 + left_w + ci * tw
+            x = tx
+            font(7.5, True)
+            for w_, h_ in zip(cw, ["รหัสวิชา", "ชื่อรายวิชา", "ท.", "ป.", "น.", "ชม."]):
+                box(x, y0, w_, head_h)
+                text_c(x, y0, w_, head_h, h_)
+                x += w_
+            ry = y0 + head_h
+            for r in rows:
+                x = tx
+                vals = [r["id"], r["name"], r["t"], r["p"], r["credits"] or "-", r["hours"]]
+                for k, (w_, v) in enumerate(zip(cw, vals)):
+                    box(x, ry, w_, sub_rh)
+                    font(7.5)
+                    if k == 0:
+                        pdf.set_fill_color(*SC_PRINT.get(colors.get(r["id"], ""), SC_PRINT["stone"])[2])
+                        pdf.circle(x=x + 2.3, y=ry + sub_rh / 2, radius=0.9, style="F")
+                        put(x + 3.7, ry, w_ - 3.7, sub_rh, v)
+                    elif k == 1:
+                        put(x + 0.7, ry, w_ - 0.7, sub_rh, v)
                     else:
-                        rw.cell("")
-        pdf.set_font("Sarabun", "", 8)
-        pdf.set_text_color(141, 150, 143)
-        pdf.set_xy(10, 200)
-        pdf.cell(0, 5, f"หน้า {pdf.page_no()} · สร้างจากตารางที่ผ่าน Independent Validation ของ Next Class", align="R")
+                        text_c(x, ry, w_, sub_rh, v)
+                    x += w_
+                ry += sub_rh
+            if ci == len(cols) - 1:  # total row under the last column
+                font(7.5, True)
+                box(tx, ry, cw[0] + cw[1], sub_rh)
+                put(tx, ry, cw[0] + cw[1] - 1.7, sub_rh, "รวม", "R")
+                x = tx + cw[0] + cw[1]
+                for w_, v in zip(cw[2:], totals):
+                    box(x, ry, w_, sub_rh)
+                    text_c(x, ry, w_, sub_rh, v)
+                    x += w_
+
+        # ---- grid: days x periods
+        gy = y0 + hdr_h + 3
+        day_w = 20.0
+        asm_w = 12.0 if assembly else 0.0
+        col_w = (UW - day_w - asm_w) / max(1, len(periods))
+        time_h, num_h, foot = 7.0, 6.0, 7.0
+        row_h = max(12.0, min(28.0, (H - M - foot - gy - time_h - num_h) / max(1, len(days))))
+        px = {p: M + day_w + asm_w + i * col_w for i, p in enumerate(periods)}
+        tfs = 6.5 if col_w < 22 else 7.5
+        # row 1: times
+        font(8, True)
+        box(M, gy, day_w, time_h)
+        text_c(M, gy, day_w, time_h, "เวลา")
+        if assembly:
+            font(6, True)
+            box(M + day_w, gy, asm_w, time_h)
+            parts = [s.strip() for s in assembly.split("-", 1)]
+            if len(parts) == 2:  # start over end, the column is narrow
+                text_c(M + day_w, gy, asm_w, time_h / 2 + 0.4, parts[0] + " -")
+                text_c(M + day_w, gy + time_h / 2 - 0.4, asm_w, time_h / 2 + 0.4, parts[1])
+            else:
+                text_c(M + day_w, gy, asm_w, time_h, assembly)
+        font(tfs, True)
+        for p in periods:
+            box(px[p], gy, col_w, time_h)
+            text_c(px[p], gy, col_w, time_h, _period_time(lk, p))
+        # row 2: period numbers
+        ny = gy + time_h
+        font(8, True)
+        box(M, ny, day_w, num_h)
+        text_c(M, ny, day_w, num_h, "วัน/คาบ")
+        for p in periods:
+            box(px[p], ny, col_w, num_h)
+            text_c(px[p], ny, col_w, num_h, p)
+        if assembly:  # morning-assembly column down all days
+            box(M + day_w, ny, asm_w, num_h + row_h * len(days))
+            font(8, True)
+            text_v(M + day_w, ny, asm_w, num_h + row_h * len(days), st["assembly_label"] or "กิจกรรมหน้าเสาธง")
+        # a period that is the same break on every day and has no lessons: one tall cell
+        col_break = {}
+        for p in periods:
+            types = [slot_type.get((d, p)) for d in days]
+            if (types and types[0] not in (None, "class") and all(t == types[0] for t in types)
+                    and not any(cells.get((d, p)) for d in days)):
+                col_break[p] = types[0]
+        dy = ny + num_h
+        for p, t in col_break.items():
+            box(px[p], dy, col_w, row_h * len(days), fill=SOFT)
+            font(8, True, MUTED)
+            text_v(px[p], dy, col_w, row_h * len(days), BREAK_TH.get(t, t))
+        for di, d in enumerate(days):
+            ry = dy + di * row_h
+            font(8.5, True)
+            box(M, ry, day_w, row_h)
+            text_c(M, ry, day_w, row_h, f"วัน{DAY_TH.get(d, d)}")
+            for i, span, es in _runs(cells, d, periods):
+                p = periods[i]
+                if p in col_break:
+                    continue
+                x, w_ = px[p], col_w * span
+                if not es:
+                    t = slot_type.get((d, p))
+                    box(x, ry, w_, row_h, fill=None if t else SOFT)
+                    if t and t != "class":
+                        font(7, True, MUTED)
+                        text_c(x, ry, w_, row_h, BREAK_TH.get(t, t))
+                    continue
+                box(x, ry, w_, row_h)
+                ih = (row_h - 1.0) / len(es)
+                fs = 7.5 if ih >= 11 else 6.5 if ih >= 8 else 5.5
+                lh = fs * 0.42
+                for k, e in enumerate(es):
+                    bg, bd, _ = SC_PRINT.get(colors.get(e["subject_id"], ""), SC_PRINT["stone"])
+                    cy = ry + 0.5 + k * ih
+                    box(x + 0.5, cy, w_ - 1.0, ih, fill=bg, line=bd, lw=0.4)
+                    top = cy + (ih - lh * 3) / 2
+                    for li, line in enumerate(_sheet_lines(e, grid_view)):
+                        font(fs, li == 0, INK if li == 0 else SUB)
+                        text_c(x + 0.5, top + li * lh, w_ - 1.0, lh, line)
+
+        # ---- footer
+        font(7.5, color=MUTED)
+        put(M, H - 7, UW - 75, 5, f"ตารางเรียน{label}: {g['name']} · Next Class · {ver} · {len(es_all)} คาบ · "
+                                  f"ตัวกรอง: {meta.get('filters', 'ทั้งหมด')} · พิมพ์เมื่อ {stamp}")
+        put(W - M - 75, H - 7, 75, 5, f"หน้า {pdf.page_no()} · สร้างจากตารางที่ผ่าน Independent Validation", "R")
     return bytes(pdf.output())

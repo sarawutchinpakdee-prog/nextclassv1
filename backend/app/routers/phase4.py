@@ -404,13 +404,15 @@ def restore(vid: int, req: RestoreRequest, db: Session = Depends(get_db), user: 
 
 
 # ------------------------------------------------------------------------------------------- exports
-def _export(fmt: str, view: str, entries: list[dict[str, Any]], lk, meta: dict[str, Any], scope: str | None) -> Response:
+def _export(fmt: str, view: str, entries: list[dict[str, Any]], lk, meta: dict[str, Any], scope: str | None,
+            db: Session) -> Response:
     if fmt == "csv":
         body, mt = to_csv(entries, view, lk), "text/csv; charset=utf-8"
     elif fmt == "xlsx":
         body, mt = to_xlsx(entries, view, lk, meta), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     else:
-        body, mt = to_pdf(entries, view, lk, meta), "application/pdf"
+        # the PDF is drawn like the web sheet: same header settings and subject colours
+        body, mt = to_pdf(entries, view, lk, meta, load_sheet_settings(db), color_map(db)["colors"]), "application/pdf"
     name = filename(view, fmt, scope)
     return Response(body, media_type=mt, headers={
         "Content-Disposition": f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}",
@@ -429,7 +431,7 @@ def export(fmt: Literal["csv", "xlsx", "pdf"], view: Literal["full", "group", "t
     entries = apply_filters(personal_scope(user, db, enrich(run, lk))[0], f)
     meta = {**version_info(v, run), "filters": f.describe()}
     scope = (f.groups or f.teachers or f.rooms or [None])[0] if len(f.groups or f.teachers or f.rooms or []) == 1 else None
-    return _export(fmt, view, entries, lk, meta, scope)
+    return _export(fmt, view, entries, lk, meta, scope, db)
 
 
 # ------------------------------------------------------------------------------------------- share links (QR)
@@ -559,4 +561,4 @@ def public_export(token: str, fmt: Literal["csv", "xlsx", "pdf"], f: Filters = D
         raise HTTPException(403, {"code": "export_not_allowed", "message": "ลิงก์นี้ไม่ได้รับอนุญาตให้ Export"})
     run, v, lk, scoped = _public_entries(db, s)
     view = s.scope_type if s.scope_type != "all" else "full"
-    return _export(fmt, view, apply_filters(scoped, f), lk, {**version_info(v, run), "filters": f.describe()}, s.scope_id)
+    return _export(fmt, view, apply_filters(scoped, f), lk, {**version_info(v, run), "filters": f.describe()}, s.scope_id, db)
