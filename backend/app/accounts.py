@@ -187,6 +187,35 @@ class _IpLimiter:
 ip_limiter = _IpLimiter()
 
 
+class _RegisterLimiter:
+    """In-memory count of self-registrations per client IP over the last hour (stops scripted sign-up floods)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hits: dict[str, list[float]] = {}
+
+    def hit(self, ip: str) -> bool:
+        """Count one registration attempt; False = this IP has reached the hourly limit."""
+        now_ = time.monotonic()
+        with self._lock:
+            hits = [t for t in self._hits.get(ip, []) if t > now_ - 3600]
+            if len(hits) >= max(1, get_settings().register_ip_max_per_hour):
+                self._hits[ip] = hits
+                return False
+            hits.append(now_)
+            self._hits[ip] = hits
+            if len(self._hits) > 10000:
+                self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > now_ - 3600}
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+register_limiter = _RegisterLimiter()
+
+
 class LoginError(Exception):
     def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
         super().__init__(message)
@@ -228,6 +257,10 @@ def authenticate(db: Session, username: str, password: str, ip: str) -> models.U
         db.commit()
         raise LoginError(401, "bad_credentials", BAD_LOGIN)
     if not acc.active:
+        if acc.approval == "pending":
+            raise LoginError(403, "account_pending", "บัญชีนี้กำลังรอผู้ดูแลระบบอนุมัติ เข้าสู่ระบบได้หลังได้รับการอนุมัติ")
+        if acc.approval == "rejected":
+            raise LoginError(403, "account_rejected", "คำขอลงทะเบียนนี้ไม่ได้รับการอนุมัติ กรุณาติดต่อผู้ดูแลระบบ")
         raise LoginError(403, "account_disabled", "บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ")
     acc.failed_logins, acc.locked_until, acc.last_login_at = 0, None, now()
     db.commit()

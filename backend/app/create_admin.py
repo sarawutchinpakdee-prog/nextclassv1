@@ -59,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reset", action="store_true", help="reset the password of an existing account")
     ap.add_argument("--password-stdin", action="store_true", help="read the password from standard input (for scripts)")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # Thai messages on a Windows console (cp1252/cp874) would crash print()
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
 
     from . import models
     from .accounts import USERNAME_RE, PasswordError, check_password_policy, generate_password, hash_password, normalize_username, set_password

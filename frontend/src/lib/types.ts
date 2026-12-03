@@ -114,6 +114,7 @@ export interface Account {
   id: number; username: string; display_name: string; role: Role; role_th: string; teacher_id: string | null; class_id: string | null;
   scope: AccountScope | null; active: boolean; must_change_password: boolean; locked: boolean; locked_until: string | null;
   last_login_at: string | null; created_at: string; created_by: string | null;
+  phone?: string | null; email?: string | null; approval?: "pending" | "rejected" | null;
 }
 export interface UsersData { users: Account[]; teachers: { id: string; name: string }[]; classes: { id: string; name: string }[]; roles: { id: Role; name: string }[] }
 export interface Permissions {

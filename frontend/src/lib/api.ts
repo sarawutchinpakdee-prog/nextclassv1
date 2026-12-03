@@ -112,6 +112,12 @@ export const api = {
   setupStatus: () => request<{ needs_setup: boolean; allowed: boolean }>("/auth/setup"),
   setupFirstAdmin: (username: string, display_name: string, password: string) =>
     request<LoginResult>("/auth/setup", json({ username, display_name, password })),
+  registerOptions: () => request<{ enabled: boolean; classes: { id: string; name: string }[] }>("/auth/register"),
+  /** Self-registration. A student is signed in at once (status "active" + token); a teacher waits for an Admin ("pending"). */
+  register: (body: { role: "teacher" | "student"; first_name: string; last_name: string; phone: string; email: string; password: string; class_id?: string | null }) =>
+    request<{ status: "active" | "pending"; username: string } & Partial<LoginResult>>("/auth/register", json(body)),
+  approveUser: (id: number, teacher_id: string) => request<Account>(`/users/${id}/approve`, json({ teacher_id })),
+  rejectUser: (id: number) => request<Account>(`/users/${id}/reject`, { method: "POST" }),
   changePassword: (current_password: string, new_password: string) =>
     request<LoginResult>("/auth/change-password", json({ current_password, new_password })),
   users: () => request<UsersData>("/users"),

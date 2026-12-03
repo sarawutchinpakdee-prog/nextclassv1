@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -17,8 +18,8 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..accounts import (ROLE_TH, USERNAME_RE, LoginError, PasswordError, authenticate, aware, check_password_policy,
-                        generate_password, has_accounts, hash_password, issue_token, normalize_username, now, set_password,
-                        verify_password)
+                        generate_password, has_accounts, hash_password, issue_token, normalize_username, now,
+                        register_limiter, set_password, verify_password)
 from ..auth import User, current_identity, permissions, require_admin
 from ..database import get_db
 from ..proposals import audit
@@ -149,6 +150,85 @@ def setup_first_admin(request: Request, req: SetupRequest, db: Session = Depends
     return {"access_token": token, "token_type": "bearer", "expires_at": exp, "me": me_dict(user, db)}
 
 
+# ------------------------------------------------------------------------------------------- self-registration
+EMAIL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def _registration_open(db: Session) -> bool:
+    from ..config import get_settings
+    return get_settings().allow_registration and has_accounts(db)
+
+
+@router.get("/auth/register")
+def register_options(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Open: whether self-registration is on, and the class groups a student can pick."""
+    if not _registration_open(db):
+        return {"enabled": False, "classes": []}
+    return {"enabled": True,
+            "classes": [{"id": c.class_id, "name": c.name} for c in db.scalars(select(models.ClassGroup).order_by(models.ClassGroup.class_id))]}
+
+
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    role: Literal["teacher", "student"]
+    first_name: str = Field(..., max_length=100)
+    last_name: str = Field(..., max_length=100)
+    phone: str = Field(..., max_length=32)
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=256)
+    class_id: str | None = Field(None, max_length=32)
+
+
+def _clean_name(s: str) -> str:
+    return " ".join("".join(ch for ch in s if ch.isprintable()).split())
+
+
+@router.post("/auth/register", status_code=201)
+def register(request: Request, req: RegisterRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Create an account from the login page. The e-mail address is the username.
+    student -> active at once, linked to the chosen class group, signed in right away.
+    teacher -> inactive with approval "pending" until an Admin approves it and links it to a teacher."""
+    if not _registration_open(db):
+        raise _err(403, "registration_closed", "ระบบนี้ไม่เปิดให้ลงทะเบียนเอง กรุณาติดต่อผู้ดูแลระบบ")
+    ip = _client_ip(request)
+    if not register_limiter.hit(ip):
+        raise _err(429, "too_many_registrations", "มีการลงทะเบียนจากเครือข่ายนี้มากเกินไป กรุณารอสักครู่แล้วลองใหม่")
+    first, last = _clean_name(req.first_name), _clean_name(req.last_name)
+    if not first or not last:
+        raise _err(422, "bad_name", "กรุณากรอกชื่อและนามสกุล")
+    phone = re.sub(r"[\s-]", "", req.phone.strip())
+    if not re.fullmatch(r"\+?\d{9,15}", phone):
+        raise _err(422, "bad_phone", "เบอร์โทรศัพท์ไม่ถูกต้อง (ตัวเลข 9–15 หลัก เช่น 0812345678)")
+    email = normalize_username(req.email)
+    if len(email) > 64 or not EMAIL_RE.match(email) or not USERNAME_RE.match(email):
+        raise _err(422, "bad_email", "อีเมลไม่ถูกต้อง (ใช้ได้เฉพาะ a-z 0-9 . _ - และยาวไม่เกิน 64 ตัว)")
+    if db.scalar(select(models.UserAccount).where(models.UserAccount.username == email)):
+        raise _err(409, "email_taken", "อีเมลนี้ลงทะเบียนไว้แล้ว ให้เข้าสู่ระบบ หรือติดต่อผู้ดูแลระบบถ้าลืมรหัสผ่าน")
+    try:
+        check_password_policy(req.password, email)
+    except PasswordError as e:
+        raise _err(422, "weak_password", str(e))
+    student = req.role == "student"
+    class_id = _check_link(db, "student", None, req.class_id)[1] if student else None
+    acc = models.UserAccount(username=email, display_name=f"{first} {last}"[:200], password_hash=hash_password(req.password),
+                             role=req.role, class_id=class_id, active=student, must_change_password=False,
+                             token_version=0, failed_logins=0, created_by="self-register", phone=phone, email=email,
+                             approval=None if student else "pending")
+    db.add(acc)
+    db.flush()
+    user = User(acc.display_name, acc.role, "account", acc.id, email, None, class_id)
+    audit(db, user, "user.register", entity_type="user_account", entity_id=acc.id,
+          details={"username": email, "role": req.role, "class_id": class_id, "ip": ip}, commit=False)
+    db.commit()
+    if not student:
+        return {"status": "pending", "username": email}
+    acc.last_login_at = now()
+    db.commit()
+    token, exp = issue_token(acc)
+    return {"status": "active", "username": email, "access_token": token, "token_type": "bearer", "expires_at": exp,
+            "me": me_dict(user, db)}
+
+
 def _own_account(db: Session, user: User) -> models.UserAccount:
     acc = db.get(models.UserAccount, user.account_id) if user.account_id else None
     if acc is None:
@@ -198,7 +278,8 @@ def _account(acc: models.UserAccount, db: Session) -> dict[str, Any]:
             "role_th": ROLE_TH.get(acc.role, acc.role), "teacher_id": acc.teacher_id, "class_id": acc.class_id,
             "scope": _scope_name(db, acc), "active": acc.active, "must_change_password": acc.must_change_password,
             "locked": bool(locked and locked > now()), "locked_until": locked if locked and locked > now() else None,
-            "last_login_at": acc.last_login_at, "created_at": acc.created_at, "created_by": acc.created_by}
+            "last_login_at": acc.last_login_at, "created_at": acc.created_at, "created_by": acc.created_by,
+            "phone": acc.phone, "email": acc.email, "approval": acc.approval}
 
 
 def _check_link(db: Session, role: str, teacher_id: str | None, class_id: str | None) -> tuple[str | None, str | None]:
@@ -295,6 +376,8 @@ def update_user(uid: int, req: UserUpdate, db: Session = Depends(get_db), user: 
     if removing_admin and _active_admins(db) <= 1:
         raise _err(409, "last_admin", "ต้องมี Admin ที่ใช้งานได้อย่างน้อย 1 บัญชี")
     link_changed = role != acc.role or req.teacher_id is not None or req.class_id is not None
+    if active and not acc.active and acc.approval:
+        link_changed = True     # turning on a registered (pending/rejected) account: it must be linked first
     if link_changed:
         acc.teacher_id, acc.class_id = _check_link(db, role, req.teacher_id if req.teacher_id is not None else acc.teacher_id,
                                                    req.class_id if req.class_id is not None else acc.class_id)
@@ -304,6 +387,8 @@ def update_user(uid: int, req: UserUpdate, db: Session = Depends(get_db), user: 
     if role != acc.role or active != acc.active:
         acc.token_version = (acc.token_version or 0) + 1  # sign out: permissions changed
     acc.role, acc.active = role, active
+    if active:
+        acc.approval = None
     audit(db, user, "user.update", entity_type="user_account", entity_id=acc.id,
           details={"username": acc.username, **changes}, commit=False)
     db.commit()
@@ -337,6 +422,37 @@ def reset_password(uid: int, req: ResetPassword | None = None, db: Session = Dep
           details={"username": acc.username, "generated": generated, "must_change": must_change}, commit=False)
     db.commit()
     return {"user": _account(acc, db), "temporary_password": password if generated else None}
+
+
+class Approve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    teacher_id: str = Field(..., max_length=32)
+
+
+@router.post("/users/{uid}/approve")
+def approve_user(uid: int, req: Approve, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Approve a teacher who registered on the login page: link the account to a teacher in the data and turn it on."""
+    acc = _get(db, uid)
+    if acc.approval not in ("pending", "rejected") or acc.role != "teacher":
+        raise _err(409, "not_pending", "บัญชีนี้ไม่ได้รอการอนุมัติ")
+    acc.teacher_id, _ = _check_link(db, "teacher", req.teacher_id, None)
+    acc.active, acc.approval = True, None
+    audit(db, user, "user.approve", entity_type="user_account", entity_id=acc.id,
+          details={"username": acc.username, "teacher_id": acc.teacher_id}, commit=False)
+    db.commit()
+    return _account(acc, db)
+
+
+@router.post("/users/{uid}/reject")
+def reject_user(uid: int, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> dict[str, Any]:
+    """Turn down a registration. The account stays (accounts are never deleted) but cannot sign in."""
+    acc = _get(db, uid)
+    if acc.approval != "pending":
+        raise _err(409, "not_pending", "บัญชีนี้ไม่ได้รอการอนุมัติ")
+    acc.active, acc.approval = False, "rejected"
+    audit(db, user, "user.reject", entity_type="user_account", entity_id=acc.id, details={"username": acc.username}, commit=False)
+    db.commit()
+    return _account(acc, db)
 
 
 @router.post("/users/{uid}/unlock")

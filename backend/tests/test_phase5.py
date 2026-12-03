@@ -211,8 +211,10 @@ def test_token_mode_protects_every_api_route(client, monkeypatch):
     anon = TestClient(app)
     open_routes = {"/api/health", "/api/public/{token}", "/api/public/{token}/export/{fmt}",
                    "/api/datasets/{key}/template", "/api/sample/files/{variant}/{key}"}
-    # login screen: sign in, and the first-Admin setup (only while no account exists, never in production)
-    open_auth = {("POST", "/api/auth/login"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup")}
+    # login screen: sign in, the first-Admin setup (only while no account exists, never in production), and
+    # self-registration (only once an Admin exists; students are linked to one class, teachers wait for approval)
+    open_auth = {("POST", "/api/auth/login"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup"),
+                 ("GET", "/api/auth/register"), ("POST", "/api/auth/register")}
     checked = 0
     for route in app.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith("/api") or route.path in open_routes \

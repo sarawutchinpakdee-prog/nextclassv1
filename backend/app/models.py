@@ -295,6 +295,11 @@ class UserAccount(Base):
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Self-registration (login page): contact details, and the approval state of a registered teacher.
+    # approval: None = normal account · "pending" = waiting for an Admin (inactive) · "rejected" = turned down (inactive)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    approval: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 # ---------------------------------------------------------------- Subject colours (timetable)

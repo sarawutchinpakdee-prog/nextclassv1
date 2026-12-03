@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { Copy, Eye, EyeOff, KeyRound, Lock, LockOpen, Pencil, Power, RefreshCw, UserPlus, Users } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, Lock, LockOpen, Pencil, Power, RefreshCw, UserCheck, UserPlus, Users, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiErrorState, ConfirmDialog, EmptyState, Modal, PageSkeleton } from "../components/states";
@@ -48,6 +48,51 @@ function NoLinkData({ what }: { what: string }) {
       ยังไม่มีข้อมูล{what}ในระบบ บัญชีบทบาทนี้ต้องผูกกับ{what}ที่มีอยู่ กรุณา <Link to="/import" className="font-semibold underline">นำเข้าข้อมูล CSV</Link> ก่อน
       หรือเลือกบทบาท ผู้ดูแลระบบ / Viewer แทน
     </div>
+  );
+}
+
+/** Teachers who registered on the login page and wait for an Admin: pick which teacher in the data they are, then approve. */
+function PendingTeachers({ data, onDone, onError }: { data: UsersData; onDone: (msg: string) => Promise<void>; onError: (e: unknown) => void }) {
+  const pending = data.users.filter((u) => u.approval === "pending");
+  const [pick, setPick] = useState<Record<number, string>>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
+  if (pending.length === 0) return null;
+  const guess = (u: Account) => data.teachers.find((t) => t.name.replace(/\s+/g, "") && u.display_name.replace(/\s+/g, "").includes(t.name.replace(/\s+/g, "")))?.id ?? "";
+  async function run(u: Account, approve: boolean) {
+    setBusyId(u.id);
+    try {
+      if (approve) await api.approveUser(u.id, pick[u.id] ?? guess(u));
+      else await api.rejectUser(u.id);
+      await onDone(approve ? `อนุมัติ ${u.display_name} แล้ว เข้าสู่ระบบได้ทันที` : `ไม่อนุมัติ ${u.display_name}`);
+    } catch (e) { onError(e); } finally { setBusyId(null); }
+  }
+  return (
+    <Card className="mb-6 border-amber-200" data-pending-teachers>
+      <CardHeader icon={UserCheck} title={`ครูรออนุมัติ (${pending.length})`} subtitle="ครูที่ลงทะเบียนเองจากหน้าเข้าสู่ระบบ เลือกว่าเป็นครูคนไหนในข้อมูล แล้วกดอนุมัติ" />
+      <div className="space-y-3">
+        {pending.map((u) => {
+          const tid = pick[u.id] ?? guess(u);
+          return (
+            <div key={u.id} className="flex flex-col gap-3 rounded-2xl border border-sage-100 bg-white p-3 lg:flex-row lg:items-center" data-pending={u.username}>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-ink-900">{u.display_name}</div>
+                <div className="text-xs text-ink-500">{u.email ?? u.username}{u.phone ? ` · โทร ${u.phone}` : ""} · ลงทะเบียน {fmtDate(u.created_at)}</div>
+              </div>
+              {data.teachers.length === 0 ? <NoLinkData what="ครู" /> : (
+                <select className={cn(inputCls, "mt-0 lg:w-64")} value={tid} onChange={(e) => setPick({ ...pick, [u.id]: e.target.value })} aria-label={`ผูก ${u.display_name} กับครู`}>
+                  <option value="">— เลือกครู —</option>
+                  {data.teachers.map((t) => <option key={t.id} value={t.id}>{t.id} · {t.name}</option>)}
+                </select>
+              )}
+              <div className="flex gap-2">
+                <button className="btn-primary" disabled={!tid || busyId === u.id} onClick={() => run(u, true)}><Check size={15} /> อนุมัติ</button>
+                <button className="btn-ghost text-rose-600" disabled={busyId === u.id} onClick={() => run(u, false)}><X size={15} /> ไม่อนุมัติ</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 
@@ -141,7 +186,7 @@ export default function UsersPage() {
     try { await api.unlockUser(a.id); setToast({ kind: "success", message: `ปลดล็อก ${a.username} แล้ว` }); await users.reload(); } catch (e) { fail(e); }
   }
 
-  const list = (data?.users ?? []).filter((u) => !q || `${u.username} ${u.display_name} ${u.teacher_id ?? ""} ${u.class_id ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const list = (data?.users ?? []).filter((u) => !q || `${u.username} ${u.display_name} ${u.teacher_id ?? ""} ${u.class_id ?? ""} ${u.phone ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   const uname = form.username.trim().toLowerCase();
   const missing: string[] = [];
   if (form.role === "teacher" && !form.teacher_id) missing.push(data && data.teachers.length === 0 ? "ข้อมูลครู (ยังไม่ได้นำเข้า)" : "เลือกครูที่จะผูก");
@@ -156,6 +201,9 @@ export default function UsersPage() {
       <PageHeader title="ผู้ใช้งาน" subtitle="สร้างบัญชีครู นักเรียน และผู้ดูแล · ผูกบัญชีกับครูหรือกลุ่มเรียน · บัญชีไม่ถูกลบ ใช้การปิดใช้งานแทน"
         actions={<button className="btn-ghost" onClick={users.reload} disabled={users.loading}><RefreshCw size={16} className={users.loading ? "animate-spin" : ""} /> รีเฟรช</button>} />
       {users.error && !data ? <ApiErrorState error={users.errorObj ?? users.error} onRetry={users.reload} admin /> : !data ? <PageSkeleton cards={2} /> : (
+        <>
+        <PendingTeachers data={data} onError={fail}
+          onDone={async (message) => { setToast({ kind: "success", message }); await users.reload(); }} />
         <div className="grid gap-6 xl:grid-cols-[22rem_1fr]">
           <Card>
             <CardHeader icon={UserPlus} title="สร้างบัญชีใหม่" subtitle="ระบบสร้างรหัสผ่านชั่วคราวให้ ผู้ใช้ต้องเปลี่ยนเมื่อเข้าสู่ระบบครั้งแรก" />
@@ -198,11 +246,14 @@ export default function UsersPage() {
                   <tbody>
                     {list.map((u) => (
                       <tr key={u.id} className={cn("border-t border-sage-50", !u.active && "opacity-60")} data-username={u.username}>
-                        <td className="py-2.5 pr-3"><div className="font-semibold text-ink-900">{u.display_name}</div><div className="text-xs text-ink-400">{u.username}</div></td>
+                        <td className="py-2.5 pr-3"><div className="font-semibold text-ink-900">{u.display_name}</div>
+                          <div className="text-xs text-ink-400">{u.username}{u.phone ? ` · ${u.phone}` : ""}</div></td>
                         <td className="pr-3"><span className={cn("chip", ROLE_TONE[u.role])}>{u.role_th}</span></td>
                         <td className="pr-3 text-xs">{u.scope ? <>{u.scope.id} {u.scope.found ? <span className="text-ink-400">· {u.scope.name}</span> : <span className="text-amber-600">· ไม่พบในข้อมูล</span>}</> : "—"}</td>
                         <td className="pr-3 text-xs">
-                          {!u.active ? <span className="chip bg-ink-50 text-ink-500">ปิดใช้งาน</span>
+                          {u.approval === "pending" ? <span className="chip bg-amber-50 text-amber-700">รออนุมัติ</span>
+                            : u.approval === "rejected" ? <span className="chip bg-rose-50 text-rose-600">ไม่อนุมัติ</span>
+                            : !u.active ? <span className="chip bg-ink-50 text-ink-500">ปิดใช้งาน</span>
                             : u.locked ? <span className="chip bg-amber-50 text-amber-700">ล็อกชั่วคราว</span>
                             : u.must_change_password ? <span className="chip bg-sky-50 text-sky-700">รอเปลี่ยนรหัส</span>
                             : <span className="chip bg-sage-50 text-sage-700">ใช้งาน</span>}
@@ -226,6 +277,7 @@ export default function UsersPage() {
             )}
           </Card>
         </div>
+        </>
       )}
 
       <Modal open={!!secret} onClose={() => setSecret(null)} title="รหัสผ่านชั่วคราว"

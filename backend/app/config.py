@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     login_max_failures: int = 5                     # wrong passwords before an account is locked ...
     login_lock_minutes: int = 15                    # ... for this long
     login_ip_max_failures: int = 30                 # wrong logins from one IP address per lock window
+    # Self-registration on the login page: students can sign in at once, teachers wait for an Admin to approve.
+    allow_registration: bool = True
+    register_ip_max_per_hour: int = 100             # new registrations from one IP address per hour (a whole school NAT)
     # First Admin on a host without a shell (Render free, Railway): created at startup ONLY while the database has
     # no accounts yet, and must change the password at the first login. Remove both values after the first login.
     initial_admin_username: str = ""
