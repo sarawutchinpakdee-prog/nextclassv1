@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { DAY_TH, cn } from "../../lib/meta";
 import { subjectColor } from "../../lib/subjectColors";
-import { DAY_FULL_TH, PERSPECTIVE, secondary, type Perspective } from "../../lib/timetable";
+import { BREAK_TH, DAY_FULL_TH, PERSPECTIVE, sheetLines, type Perspective } from "../../lib/timetable";
 import type { EditCheck, EditTargets, Entry, Placement, TimetableData } from "../../lib/types4";
 import { Modal, Segmented } from "../states";
 import { Toast } from "../ui";
@@ -123,6 +123,21 @@ export default function ManualEditor({ data, onSaved, onClose }: { data: Timetab
     } finally { setSaving(false); }
   }
 
+  // sheet layout helpers (same as TimetableSheet)
+  const bd = "border border-ink-300";
+  const assembly = (data.sheet?.settings.assembly_time ?? "").trim();
+  const periodTime = (p: number) => {
+    const s = data.slots.find((x) => x.period === p && x.slot_type === "class") ?? data.slots.find((x) => x.period === p);
+    return s ? `${s.start_time} - ${s.end_time}` : "";
+  };
+  // a period that is the same kind of break on every day, with nothing of this group/teacher/room in it: one tall cell
+  const colBreak = new Map<number, string>();
+  for (const p of data.periods) {
+    const types = data.days.map((d) => slotAt.get(`${d}-${p}`)?.slot_type);
+    const t0 = types[0];
+    if (t0 && t0 !== "class" && types.every((x) => x === t0) && !mine.some((e) => e.period === p)) colBreak.set(p, t0);
+  }
+
   const tInfo = (slotId: string) => (picked && targets?.entry_id === picked ? targets.slots[slotId] : undefined);
   const hoverInfo = hoverSlot ? tInfo(hoverSlot) : undefined;
 
@@ -154,60 +169,89 @@ export default function ManualEditor({ data, onSaved, onClose }: { data: Timetab
       </div>
 
       <div className="grid gap-4 2xl:grid-cols-[1fr_340px]">
-        <div className="glass overflow-x-auto p-2 scrollbar-thin sm:p-3">
-          <table className="w-full min-w-[640px] table-fixed border-separate border-spacing-1.5 text-sm" aria-label="แก้ไขตารางแบบลากวาง">
+        <div className="glass overflow-x-auto p-2 text-ink-900 scrollbar-thin sm:p-3">
+          {/* same layout as the timetable sheet: rows = days, columns = periods; each period stays its own cell so
+              a lesson can be dragged one period at a time */}
+          <table className="w-full min-w-[960px] table-fixed border-collapse text-[11px]" aria-label="แก้ไขตารางแบบลากวาง">
+            <colgroup>
+              <col className="w-[84px]" />
+              {assembly && <col className="w-[60px]" />}
+              {data.periods.map((p) => <col key={p} />)}
+            </colgroup>
             <thead>
               <tr>
-                <th className="w-20 px-2 py-2 text-left text-xs font-semibold text-ink-400">คาบ / วัน</th>
-                {data.days.map((d) => <th key={d} className="px-2 py-2 text-center text-xs font-bold text-ink-700">{DAY_FULL_TH[d] ?? d}</th>)}
+                <th className={cn(bd, "py-2 font-bold")}>เวลา</th>
+                {assembly && <th className={cn(bd, "px-0.5 py-2 font-semibold tabular-nums")} data-no-i18n>{assembly.replace(/\s*-\s*/, " - ")}</th>}
+                {data.periods.map((p) => <th key={p} className={cn(bd, "px-0.5 py-2 font-semibold tabular-nums")}>{periodTime(p)}</th>)}
               </tr>
             </thead>
             <tbody>
-              {data.periods.map((p) => (
-                <tr key={p}>
-                  <th className="px-2 py-2 text-left align-top"><div className="text-xs font-bold text-ink-700">คาบ {p}</div></th>
-                  {data.days.map((d) => {
+              <tr>
+                <th className={cn(bd, "py-2 font-bold")}>วัน/คาบ</th>
+                {assembly && (
+                  <td rowSpan={data.days.length + 1} className={cn(bd, "align-middle")}>
+                    <div className="mx-auto rotate-180 text-center text-xs font-semibold [writing-mode:vertical-rl]">{data.sheet?.settings.assembly_label || "กิจกรรมหน้าเสาธง"}</div>
+                  </td>
+                )}
+                {data.periods.map((p) => <th key={p} className={cn(bd, "py-2 text-xs font-bold")}>{p}</th>)}
+              </tr>
+              {data.days.map((d, di) => (
+                <tr key={d}>
+                  <th className={cn(bd, "h-[68px] px-1 text-xs font-bold")}>{`วัน${DAY_FULL_TH[d] ?? d}`}</th>
+                  {data.periods.map((p) => {
+                    const cb = colBreak.get(p);
+                    if (cb) {
+                      if (di > 0) return null;
+                      return (
+                        <td key={p} rowSpan={data.days.length} className={cn(bd, "bg-ink-50/60 align-middle")}>
+                          <div className="mx-auto rotate-180 text-center text-xs font-semibold text-ink-500 [writing-mode:vertical-rl]">{BREAK_TH[cb] ?? cb}</div>
+                        </td>
+                      );
+                    }
                     const st = slotAt.get(`${d}-${p}`);
                     const es = st ? byCell.get(st.slot_id) ?? [] : [];
                     const teach = st?.slot_type === "class";
                     const t = st ? tInfo(st.slot_id) : undefined;
                     return (
-                      <td key={d}
+                      <td key={p}
                         onDragOver={(ev) => { if (picked && teach) { ev.preventDefault(); setHoverSlot(st!.slot_id); } }}
                         onDragLeave={() => setHoverSlot((h) => (h === st?.slot_id ? null : h))}
                         onDrop={(ev) => { ev.preventDefault(); if (st) drop(st.slot_id); }}
                         onClick={() => { if (picked && teach && st && !es.some((e) => e.id === picked)) drop(st.slot_id); }}
-                        className={cn("h-16 rounded-2xl p-1 align-top transition",
-                          !st ? "bg-white/20" : !teach ? "bg-sage-50/60" : "bg-white/40",
-                          picked && teach && t?.status === "ok" && "cursor-pointer bg-sage-100/80 ring-2 ring-sage-400",
-                          picked && teach && t?.status === "conflict" && "cursor-not-allowed bg-rose-50 ring-2 ring-rose-300",
-                          hoverSlot === st?.slot_id && "ring-4")}>
-                        {es.map((e) => {
-                          const moved = !!over[e.id];
-                          return (
-                            <button key={e.id} type="button" draggable
-                              onDragStart={(ev) => { ev.dataTransfer.setData("text/plain", e.id); ev.dataTransfer.effectAllowed = "move"; startPick(e.id); }}
-                              onDragEnd={() => setHoverSlot(null)}
-                              onClick={(ev) => { ev.stopPropagation(); if (picked === e.id) cancelPick(); else if (picked) drop(e.slot_id); else startPick(e.id); }}
-                              title={`${e.subject_name} · ${e.class_name} · ${e.teacher_name} · ${e.room_name}`}
-                              className={cn("mb-1 w-full cursor-grab rounded-xl border px-2 py-1.5 text-left active:cursor-grabbing",
-                                `sc-card sc-${subjectColor(e.subject_id, data.subject_colors)}`,
-                                picked === e.id && "ring-2 ring-sage-600", badIds.has(e.id) && "ring-2 ring-rose-500",
-                                moved && "border-dashed")}>
-                              <div className="flex items-center gap-1 truncate text-xs font-semibold text-ink-900">
-                                {moved && <MoveRight size={12} className="shrink-0 text-sage-700" aria-label="ย้ายแล้ว" />}
-                                <span className="truncate" data-no-i18n>{e.subject_name}</span>
-                              </div>
-                              <div className="truncate text-[11px] text-ink-500" data-no-i18n>{secondary(e, persp)}</div>
-                            </button>
-                          );
-                        })}
-                        {!teach && st && !es.length && <div className="py-2 text-center text-[11px] text-ink-300">{({ lunch: "พักกลางวัน", break: "พัก", activity: "กิจกรรม" } as Record<string, string>)[st.slot_type] ?? st.slot_type}</div>}
-                        {picked && teach && t?.status === "ok" && (t.mode === "swap" || t.room_changed) && (
-                          <div className="flex items-center gap-1 text-[10px] font-semibold text-sage-700">
-                            {t.mode === "swap" ? <><ArrowLeftRight size={11} /> สลับ</> : <><DoorOpen size={11} /> <span data-no-i18n>{t.room_name}</span></>}
-                          </div>
-                        )}
+                        className={cn(bd, "p-0.5 align-middle transition",
+                          !st ? "bg-ink-50/50" : !teach && "bg-ink-50/60",
+                          picked && teach && t?.status === "ok" && "cursor-pointer bg-sage-100/80 outline outline-2 -outline-offset-2 outline-sage-400",
+                          picked && teach && t?.status === "conflict" && "cursor-not-allowed bg-rose-50 outline outline-2 -outline-offset-2 outline-rose-300",
+                          hoverSlot === st?.slot_id && "outline-4")}>
+                        <div className={cn("flex h-full min-h-[62px] flex-col gap-0.5", !es.length && "justify-center")}>
+                          {es.map((e) => {
+                            const moved = !!over[e.id];
+                            const [a, b, c] = sheetLines(e, persp);
+                            return (
+                              <button key={e.id} type="button" draggable
+                                onDragStart={(ev) => { ev.dataTransfer.setData("text/plain", e.id); ev.dataTransfer.effectAllowed = "move"; startPick(e.id); }}
+                                onDragEnd={() => setHoverSlot(null)}
+                                onClick={(ev) => { ev.stopPropagation(); if (picked === e.id) cancelPick(); else if (picked) drop(e.slot_id); else startPick(e.id); }}
+                                title={`${e.subject_id} ${e.subject_name} · ${e.class_name} · ${e.teacher_name} · ${e.room_name}`}
+                                className={cn("flex w-full flex-1 cursor-grab flex-col items-center justify-center rounded-md border px-1 py-1 text-center leading-tight active:cursor-grabbing",
+                                  `sc-card sc-${subjectColor(e.subject_id, data.subject_colors)}`,
+                                  picked === e.id && "ring-2 ring-inset ring-sage-600", badIds.has(e.id) && "ring-2 ring-inset ring-rose-500",
+                                  moved && "border-dashed")} data-no-i18n>
+                                <span className="flex max-w-full items-center gap-0.5 truncate font-bold tabular-nums text-ink-900">
+                                  {moved && <MoveRight size={11} className="shrink-0 text-sage-700" aria-label="ย้ายแล้ว" />}{a}
+                                </span>
+                                <span className="max-w-full truncate text-ink-700">{b}</span>
+                                <span className="max-w-full truncate text-ink-700">{c}</span>
+                              </button>
+                            );
+                          })}
+                          {!teach && st && !es.length && <div className="text-center text-[10px] font-semibold text-ink-400">{BREAK_TH[st.slot_type] ?? st.slot_type}</div>}
+                          {picked && teach && t?.status === "ok" && (t.mode === "swap" || t.room_changed) && (
+                            <div className="flex items-center justify-center gap-1 text-[10px] font-semibold text-sage-700">
+                              {t.mode === "swap" ? <><ArrowLeftRight size={11} /> สลับ</> : <><DoorOpen size={11} /> <span data-no-i18n>{t.room_name}</span></>}
+                            </div>
+                          )}
+                        </div>
                       </td>
                     );
                   })}

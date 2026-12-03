@@ -111,6 +111,20 @@ export function secondary(e: Entry, p: Perspective): string {
   }
 }
 
+/** The three lines in a timetable-sheet cell, like "30000-1604 / 711 / ภูมิดล". What is implied by the sheet's owner
+ *  is left out. Shared by the sheet view and the manual editor so both look the same. */
+export function sheetLines(e: Entry, p: Perspective): [string, string, string] {
+  switch (p) {
+    case "teacher": return [e.subject_id, e.room_name, e.class_name];
+    case "room": return [e.subject_id, e.class_name, e.teacher_name];
+    case "subject": return [e.class_name, e.room_name, e.teacher_name];
+    default: return [e.subject_id, e.room_name, e.teacher_name];
+  }
+}
+
+/** Label of a non-teaching slot. */
+export const BREAK_TH: Record<string, string> = { lunch: "พักกลางวัน", break: "พัก", activity: "กิจกรรม" };
+
 export function fmtDate(s: string | null | undefined): string {
   if (!s) return "-";
   const d = new Date(s.endsWith("Z") || /[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);

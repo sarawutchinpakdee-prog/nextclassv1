@@ -1,7 +1,7 @@
 import { ImagePlus, Loader2, RotateCcw, Settings2, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "../../lib/meta";
-import { DAY_FULL_TH, RELATION_STYLE, type Perspective, type Relation } from "../../lib/timetable";
+import { BREAK_TH, DAY_FULL_TH, RELATION_STYLE, sheetLines, type Perspective, type Relation } from "../../lib/timetable";
 import type { Entry, SheetInfo, SheetSettings, Slot } from "../../lib/types4";
 
 /** College-style timetable sheet: school header + subject table on top, a day x period grid below.
@@ -10,18 +10,7 @@ import type { Entry, SheetInfo, SheetSettings, Slot } from "../../lib/types4";
  *  morning-assembly column runs down all days, as on a printed college timetable. */
 
 const DEFAULT_SETTINGS: SheetSettings = { school_name: "", term: "", logo: "", assembly_label: "กิจกรรมหน้าเสาธง", assembly_time: "" };
-const BREAK_TH: Record<string, string> = { lunch: "พักกลางวัน", break: "พัก", activity: "กิจกรรม" };
 const dayLabel = (d: string) => `วัน${DAY_FULL_TH[d] ?? d}`;
-
-/** The three lines in a cell, like "30000-1604 / 711 / ภูมิดล". What is implied by the sheet's owner is left out. */
-function cellLines(e: Entry, p: Perspective): [string, string, string] {
-  switch (p) {
-    case "teacher": return [e.subject_id, e.room_name, e.class_name];
-    case "room": return [e.subject_id, e.class_name, e.teacher_name];
-    case "subject": return [e.class_name, e.room_name, e.teacher_name];
-    default: return [e.subject_id, e.room_name, e.teacher_name];
-  }
-}
 
 export interface SheetOwner { id: string; name: string; persp: Perspective }
 
@@ -276,7 +265,7 @@ export default function TimetableSheet({ owner, entries, days, periods, slots, s
 function SheetCell({ e, persp, color, rel, dim, mark, onPick, onOpen }: {
   e: Entry; persp: Perspective; color: string; rel?: Relation; dim: boolean; mark?: string; onPick: (e: Entry) => void; onOpen: (e: Entry) => void;
 }) {
-  const [a, b, c] = cellLines(e, persp);
+  const [a, b, c] = sheetLines(e, persp);
   return (
     <button type="button" onClick={() => onPick(e)} onDoubleClick={() => onOpen(e)}
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.shiftKey) onOpen(e); }}
