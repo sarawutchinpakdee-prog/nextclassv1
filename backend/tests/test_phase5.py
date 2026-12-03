@@ -211,6 +211,8 @@ def test_token_mode_protects_every_api_route(client, monkeypatch):
     anon = TestClient(app)
     open_routes = {"/api/health", "/api/public/{token}", "/api/public/{token}/export/{fmt}",
                    "/api/datasets/{key}/template", "/api/sample/files/{variant}/{key}"}
+    # login screen: sign in, and the first-Admin setup (only while no account exists, never in production)
+    open_auth = {("POST", "/api/auth/login"), ("GET", "/api/auth/setup"), ("POST", "/api/auth/setup")}
     checked = 0
     for route in app.routes:
         if not isinstance(route, APIRoute) or not route.path.startswith("/api") or route.path in open_routes \
@@ -220,6 +222,8 @@ def test_token_mode_protects_every_api_route(client, monkeypatch):
                 .replace("{vid}", "1").replace("{sid}", "1").replace("{jid}", "x").replace("{fmt}", "csv")
                 .replace("{section}", "group"))
         for m in route.methods - {"HEAD", "OPTIONS"}:
+            if (m, route.path) in open_auth:
+                continue
             r = anon.request(m, path, headers={"X-Role": "admin"})  # dev header must be ignored in token mode
             assert r.status_code == 401, (m, path, r.status_code)
             checked += 1
@@ -415,6 +419,8 @@ def test_registration_file_is_explained(client):
 @pytest.mark.solver
 def test_teacher_format_dataset_converts_imports_and_solves(client):
     folder = SAMPLE / "teacher_format"
+    if not any(folder.glob("*.csv")):  # real school data: kept local only (.gitignore), absent in a fresh clone
+        pytest.skip("sample_data/teacher_format is not in this checkout")
     files = [("files", (p.name, p.read_bytes(), "text/csv")) for p in sorted(folder.glob("*.csv"))]
     files.append(("files", ("gpt.csv", b"group_id,timeslot_id,day,period,subject_id,teacher_id,room_id\nG1,49,Fri,1,31901-2011,T08,R5201\n", "text/csv")))
     r = client.post("/api/import/commit", files=files).json()
@@ -428,3 +434,17 @@ def test_teacher_format_dataset_converts_imports_and_solves(client):
     assert st["schedule_status"] == "ready"
     v = client.get(f"/api/schedules/{sid}/validation").json()
     assert v["passed"] is True and v["entry_count"] == 42     # sum of theory + practice of the 10 registered subjects
+
+
+@pytest.mark.unit
+def test_hosted_postgres_and_cors_settings():
+    from app.config import Settings
+    from app.database import uses_transaction_pooler
+
+    assert uses_transaction_pooler("postgresql+psycopg://u:p@aws-0-x.pooler.supabase.com:6543/postgres")
+    assert not uses_transaction_pooler("postgresql+psycopg://u:p@aws-0-x.pooler.supabase.com:5432/postgres")
+    assert not uses_transaction_pooler("sqlite:///./x.db")
+    s = Settings(_env_file=None, cors_origins="https://next-class.vercel.app/ , http://localhost:5173")
+    assert s.cors_origin_list == ["https://next-class.vercel.app", "http://localhost:5173"]
+    assert any("INITIAL_ADMIN" in p for p in Settings(_env_file=None, environment="production", jwt_secret="j" * 40,
+                                                       initial_admin_password="short").production_problems())

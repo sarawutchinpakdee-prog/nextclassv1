@@ -26,11 +26,13 @@ async def lifespan(_: FastAPI):
         if problems:
             raise RuntimeError("ENVIRONMENT=production แต่การตั้งค่าไม่ปลอดภัย: " + "; ".join(problems))
     init_db()
+    from .create_admin import ensure_initial_admin
     from .database import SessionLocal
     from .scheduling import recover_interrupted
 
     with SessionLocal() as db:
         recover_interrupted(db)
+        ensure_initial_admin(db, settings)
     log.info("Next Class %s started (environment=%s, docs=%s)", settings.app_version, settings.environment,
              settings.docs_enabled)
     yield
@@ -41,7 +43,8 @@ app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=li
               redoc_url="/redoc" if settings.docs_enabled else None,
               openapi_url="/openapi.json" if settings.docs_enabled else None,
               description="Phase 1 — Foundation & Data Management · Phase 2 — Scheduling Engine (OR-Tools CP-SAT) · Phase 3 — Challenge-Ready Constraints & AI Copilot · Phase 4 — Timetable, Analytics, History, QR & Export · Phase 5 — Testing & Deployment")
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=False,
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list,
+                   allow_origin_regex=settings.cors_origin_regex or None, allow_credentials=False,
                    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
                    allow_headers=["Authorization", "Content-Type", "X-Role", "X-User"],
                    expose_headers=["Content-Disposition"])

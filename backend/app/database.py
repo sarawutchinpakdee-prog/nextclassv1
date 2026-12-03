@@ -24,11 +24,28 @@ def normalize_url(url: str) -> str:
     return url
 
 
+def uses_transaction_pooler(url: str) -> bool:
+    """Supabase's transaction pooler listens on port 6543 (session pooler and direct connections use 5432)."""
+    from sqlalchemy.engine import make_url
+
+    try:
+        u = make_url(url)
+    except Exception:
+        return False
+    return u.port == 6543
+
+
 def make_engine(url: str) -> Engine:
     url = normalize_url(url)
     kwargs: dict = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
+    elif url.startswith("postgresql"):
+        # Hosted Postgres (Supabase, Render, Neon): small pool, recycle idle connections before the server drops them.
+        kwargs.update(pool_size=5, max_overflow=5, pool_recycle=300)
+        if uses_transaction_pooler(url):
+            # PgBouncer / Supavisor in transaction mode cannot keep server-side prepared statements.
+            kwargs["connect_args"] = {"prepare_threshold": None}
     engine = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
 

@@ -1,0 +1,49 @@
+# ALTERNATIVE (not the default): Render Blueprint for ONE service serving the API + the web app, with a Render database.
+# To use it, copy this file to the repository root as render.yaml. The default render.yaml is API-only (web on Vercel, DB on Supabase).
+# Creates: PostgreSQL database + one Python web service that serves BOTH the API (/api) and the built web app.
+# Single service = same origin: no CORS setup, refresh on any page works, QR links use the public HTTPS URL.
+# Secrets marked sync:false are asked for in the Render dashboard (never commit them).
+databases:
+  - name: next-class-db
+    plan: free
+    databaseName: next_class
+    user: next_class
+
+services:
+  - type: web
+    name: next-class
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: >-
+      pip install -r backend/requirements.txt -r backend/requirements-prod.txt &&
+      cd frontend && npm ci && npm run build
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: NODE_VERSION
+        value: 20
+      - key: ENVIRONMENT
+        value: production
+      - key: FRONTEND_DIST
+        value: ../frontend/dist
+      - key: DATABASE_URL
+        fromDatabase:
+          name: next-class-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: VIEWER_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: ""
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SOLVER_TIME_LIMIT_SECONDS
+        value: 30
+      - key: SOLVER_NUM_WORKERS
+        value: 2

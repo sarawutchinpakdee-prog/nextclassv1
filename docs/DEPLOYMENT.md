@@ -1,12 +1,15 @@
 # Deployment Guide — Next Class
 
-## สถาปัตยกรรมที่แนะนำ: Single-service
+> **แบบที่ใช้อยู่ตอนนี้ (ฟรี): Vercel + Render + Supabase** — ทำตามทีละขั้นที่ [DEPLOY_VERCEL_RENDER_SUPABASE.md](DEPLOY_VERCEL_RENDER_SUPABASE.md)
+> (`render.yaml` ที่ root = API อย่างเดียว · แบบ single-service เดิมย้ายไปที่ `deploy/render-single-service.yaml`)
+
+## สถาปัตยกรรมทางเลือก: Single-service
 API (FastAPI) เสิร์ฟทั้ง `/api/*` และเว็บที่ build แล้ว (`FRONTEND_DIST`) จาก process เดียว
 * origin เดียว → ไม่ต้องตั้ง CORS, Refresh หน้าไหนก็ได้ (SPA fallback), ลิงก์ QR ใช้ URL สาธารณะเดียวกัน
 * HTTPS มาจากผู้ให้บริการ hosting (Render/Railway/Fly ให้ใบรับรองอัตโนมัติ)
 * ฐานข้อมูล: PostgreSQL ใน production, SQLite สำหรับเครื่อง local/Demo สำรอง
 
-## ทางเลือก A — Render (ไฟล์ `render.yaml` พร้อมแล้ว)
+## ทางเลือก A — Render single-service (คัดลอก `deploy/render-single-service.yaml` ไปเป็น `render.yaml` ก่อน)
 สิ่งที่ผู้ใช้ต้องทำเอง (ต้องใช้บัญชีของคุณ):
 1. Push โค้ดขึ้น GitHub (repo ส่วนตัวได้) — ตรวจว่า `.env` และ `*.db` ไม่ถูก commit (`.gitignore` กันไว้แล้ว)
 2. เข้า https://dashboard.render.com → **New → Blueprint** → เลือก repo → Render อ่าน `render.yaml` แล้วสร้าง

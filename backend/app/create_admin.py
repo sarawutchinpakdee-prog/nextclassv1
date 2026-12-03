@@ -18,6 +18,39 @@ import sys
 from sqlalchemy import select
 
 
+def ensure_initial_admin(db, settings) -> bool:
+    """Create the first Admin from INITIAL_ADMIN_USERNAME / INITIAL_ADMIN_PASSWORD when no account exists yet.
+
+    For hosts without a shell. Does nothing once any account exists, so the values are harmless after the first
+    login (remove them anyway). The account must change its password at the first login. Never logs the password.
+    """
+    import logging
+
+    from . import models
+    from .accounts import USERNAME_RE, PasswordError, check_password_policy, has_accounts, hash_password, normalize_username
+
+    log = logging.getLogger("next_class")
+    if not (settings.initial_admin_username and settings.initial_admin_password) or has_accounts(db):
+        return False
+    uname = normalize_username(settings.initial_admin_username)
+    if not USERNAME_RE.match(uname):
+        log.error("INITIAL_ADMIN_USERNAME ใช้ไม่ได้ (3-64 ตัว a-z 0-9 . _ - @) — ไม่ได้สร้าง Admin")
+        return False
+    try:
+        check_password_policy(settings.initial_admin_password, uname)
+    except PasswordError as e:
+        log.error("INITIAL_ADMIN_PASSWORD ใช้ไม่ได้: %s — ไม่ได้สร้าง Admin", e)
+        return False
+    db.add(models.UserAccount(username=uname, display_name=uname, password_hash=hash_password(settings.initial_admin_password),
+                              role="admin", active=True, must_change_password=True, token_version=0, failed_logins=0,
+                              created_by="INITIAL_ADMIN (env)"))
+    db.add(models.AuditLog(user="INITIAL_ADMIN (env)", role="admin", action="user.create", entity_type="user_account",
+                           entity_id=uname, outcome="ok", details={"username": uname}))
+    db.commit()
+    log.warning("สร้าง Admin '%s' จาก INITIAL_ADMIN_* แล้ว — เข้าสู่ระบบ เปลี่ยนรหัสผ่าน แล้วลบค่าทั้งสองออก", uname)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.create_admin", description="Create or reset a Next Class Admin account")
     ap.add_argument("--username", required=True)

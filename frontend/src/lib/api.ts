@@ -47,7 +47,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${API_ROOT}${path}`, { ...init, headers: { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) } });
   } catch {
-    throw new ApiError(0, "เชื่อมต่อ Backend ไม่ได้ (ตรวจสอบว่าเปิด FastAPI ที่พอร์ต 8000)");
+    // Hosted API (Render free) sleeps after 15 idle minutes and needs about a minute to wake up.
+    throw new ApiError(0, BASE ? "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (เซิร์ฟเวอร์อาจกำลังเปิดเครื่อง รอประมาณ 1 นาทีแล้วลองใหม่)"
+      : "เชื่อมต่อ Backend ไม่ได้ (ตรวจสอบว่าเปิด FastAPI ที่พอร์ต 8000)");
   }
   if (!res.ok) {
     let detail = res.statusText;

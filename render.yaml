@@ -1,48 +1,48 @@
-# Render Blueprint for Next Class (Phase 5). New -> Blueprint -> pick this repository.
-# Creates: PostgreSQL database + one Python web service that serves BOTH the API (/api) and the built web app.
-# Single service = same origin: no CORS setup, refresh on any page works, QR links use the public HTTPS URL.
-# Secrets marked sync:false are asked for in the Render dashboard (never commit them).
-databases:
-  - name: next-class-db
-    plan: free
-    databaseName: next_class
-    user: next_class
-
+# Render Blueprint — Next Class API only (FastAPI + OR-Tools CP-SAT).
+#   Web app: Vercel (frontend/, see frontend/vercel.json)   Database: Supabase PostgreSQL (DATABASE_URL)
+# Render -> New -> Blueprint -> pick this repository. Values marked sync:false are typed into the Render
+# dashboard when the Blueprint is created (never commit real keys or passwords).
+# Step by step: docs/DEPLOY_VERCEL_RENDER_SUPABASE.md
 services:
   - type: web
-    name: next-class
+    name: next-class-api
     runtime: python
     plan: free
     region: singapore
-    buildCommand: >-
-      pip install -r backend/requirements.txt -r backend/requirements-prod.txt &&
-      cd frontend && npm ci && npm run build
-    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt -r requirements-prod.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.10
-      - key: NODE_VERSION
-        value: 20
       - key: ENVIRONMENT
         value: production
-      - key: FRONTEND_DIST
-        value: ../frontend/dist
+      # Supabase -> Connect -> Session pooler URI (port 5432), with the database password filled in
       - key: DATABASE_URL
-        fromDatabase:
-          name: next-class-db
-          property: connectionString
+        sync: false
+      # the Vercel address of the web app, e.g. https://next-class.vercel.app (comma-separate several)
+      - key: CORS_ORIGINS
+        sync: false
+      # signs login tokens; Render generates a long random value
       - key: JWT_SECRET
         generateValue: true
-      - key: ADMIN_TOKEN
-        generateValue: true
-      - key: VIEWER_TOKEN
-        generateValue: true
-      - key: CORS_ORIGINS
-        value: ""
-      - key: GEMINI_API_KEY
+      # first Admin, created only while the database has no accounts (remove both after the first login)
+      - key: INITIAL_ADMIN_USERNAME
         sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      # AI Copilot (OpenAI-compatible service). Leave AI_API_KEY empty = built-in rule-based assistant
+      - key: AI_PROVIDER
+        value: auto
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      # free plan: 0.1 CPU / 512 MB RAM -> few workers, longer time limit
       - key: SOLVER_TIME_LIMIT_SECONDS
-        value: 30
+        value: 60
       - key: SOLVER_NUM_WORKERS
         value: 2

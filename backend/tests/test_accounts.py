@@ -351,3 +351,23 @@ def test_login_tab_must_match_account_role(client, anon):
             assert "access_token" not in res.json() and "ผู้ดูแลระบบ" in res.json()["detail"]["message"]
     bad = anon.post("/api/auth/login", json={"username": "boss", "password": "wrong-pass-1", "login_as": "teacher"})
     assert bad.status_code == 401 and bad.json()["detail"]["code"] != "wrong_role"  # wrong password never reveals the role
+
+
+def test_initial_admin_from_env_only_when_no_accounts(client, anon):
+    from app.create_admin import ensure_initial_admin
+    from app.config import Settings
+
+    s = Settings(_env_file=None, initial_admin_username="Owner", initial_admin_password=STRONG)
+    with SessionLocal() as db:
+        assert ensure_initial_admin(db, s) is True
+        assert ensure_initial_admin(db, s) is False          # an account exists now: never touched again
+        acc = db.query(models.UserAccount).filter_by(username="owner").one()
+        assert acc.role == "admin" and acc.must_change_password
+    body = login(anon, "owner", STRONG)
+    assert body["access_token"]
+    weak = Settings(_env_file=None, initial_admin_username="x2", initial_admin_password="short")
+    with SessionLocal() as db:
+        db.query(models.UserAccount).delete()
+        db.commit()
+        assert ensure_initial_admin(db, weak) is False       # weak password: refused, nothing created
+        assert db.query(models.UserAccount).count() == 0

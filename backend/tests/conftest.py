@@ -4,7 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ["DATABASE_URL"] = "sqlite:///./test_next_class.db"
+# TEST_DATABASE_URL runs the suite against another database (e.g. a throwaway PostgreSQL); default: a local SQLite file.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or "sqlite:///./test_next_class.db"
 # Tests never call a real AI service, even if backend/.env holds real keys (env vars override .env).
 os.environ["AI_PROVIDER"] = "rule_based"
 os.environ["GEMINI_API_KEY"] = ""

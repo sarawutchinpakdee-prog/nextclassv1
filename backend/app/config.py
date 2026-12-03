@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     frontend_dist: str = ""
     database_url: str = "sqlite:///./next_class.db"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Optional regex for extra allowed origins, e.g. Vercel preview deployments: https://next-class-.*\.vercel\.app
+    cors_origin_regex: str = ""
     max_upload_mb: int = 5
 
     # ---- Phase 3: access control (API tokens). Leave both empty for local development only (see auth.py).
@@ -35,6 +37,10 @@ class Settings(BaseSettings):
     login_max_failures: int = 5                     # wrong passwords before an account is locked ...
     login_lock_minutes: int = 15                    # ... for this long
     login_ip_max_failures: int = 30                 # wrong logins from one IP address per lock window
+    # First Admin on a host without a shell (Render free, Railway): created at startup ONLY while the database has
+    # no accounts yet, and must change the password at the first login. Remove both values after the first login.
+    initial_admin_username: str = ""
+    initial_admin_password: str = ""
     # ---- Phase 3: AI Copilot. The key is read from the environment only and never logged or stored.
     ai_provider: str = "auto"            # auto | gemini | openai_compatible | rule_based
     # OpenAI-compatible service (POST {AI_BASE_URL}/chat/completions with "Authorization: Bearer <AI_API_KEY>"), e.g. tokenme
@@ -84,13 +90,16 @@ class Settings(BaseSettings):
                 out.append(f"{name} ต้องยาวอย่างน้อย 16 ตัวอักษร")
         if self.admin_token and self.admin_token == self.viewer_token:
             out.append("ADMIN_TOKEN ต้องไม่ซ้ำกับ VIEWER_TOKEN")
+        if self.initial_admin_password and len(self.initial_admin_password) < 12:
+            out.append("INITIAL_ADMIN_PASSWORD ต้องยาวอย่างน้อย 12 ตัวอักษร")
         if "*" in self.cors_origin_list:
             out.append("CORS_ORIGINS ห้ามใช้ '*' ใน production")
         return out
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        # a pasted "https://x.vercel.app/" must still match the browser's Origin header (no trailing slash)
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
 
 @lru_cache
