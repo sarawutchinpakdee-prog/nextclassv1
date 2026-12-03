@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { BookOpen, Eye, EyeOff, GraduationCap, KeyRound, LogIn, ShieldCheck, UserCog, UserPlus } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, clearToken, setToken, type LoginAs } from "../lib/api";
 import type { Me } from "../lib/types";
 
@@ -19,15 +19,12 @@ function PasswordInput({ value, onChange, autoComplete, id, label }: { value: st
   );
 }
 
-function Shell({ children, onLogoClick }: { children: React.ReactNode; onLogoClick?: () => void }) {
-  const logo = <img src="/logo.png" alt="Next Class — Education · Innovation · Future" width={634} height={422}
-    className="mx-auto mb-2 w-56 rounded-3xl bg-white sm:w-64" draggable={false} />;
+function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-strong w-full max-w-md p-6 sm:p-8">
-        {onLogoClick
-          ? <div onClick={onLogoClick} className="mx-auto block w-fit cursor-default select-none">{logo}</div>
-          : logo}
+        <img src="/logo.png" alt="Next Class — Education · Innovation · Future" width={634} height={422}
+          className="mx-auto mb-2 w-56 rounded-3xl bg-white sm:w-64" />
         {children}
       </motion.div>
     </div>
@@ -168,35 +165,15 @@ const LOGIN_TABS: { key: LoginAs; label: string; hint: string; icon: typeof User
   { key: "admin", label: "ผู้ดูแลระบบ", hint: "จัดการข้อมูล จัดตาราง และบัญชีผู้ใช้", icon: UserCog },
 ];
 const TAB_KEY = "nextclass.loginAs";
-/** The Admin tab is hidden: tapping the logo this many times in a row (each tap within TAP_GAP_MS) reveals it.
- *  It only shows the tab — signing in as Admin still needs an Admin username and password. */
-const ADMIN_TAPS = 3;
-const TAP_GAP_MS = 800;
 
 function LoginForm({ noAccounts, notice, onRegister }: { noAccounts: boolean; notice?: string | null; onRegister?: () => void }) {
   const [loginAs, setLoginAs] = useState<LoginAs>(() => {
-    try { const v = localStorage.getItem(TAB_KEY); if (v === "teacher" || v === "student") return v; } catch { /* ignore */ }
+    try { const v = localStorage.getItem(TAB_KEY); if (v === "admin" || v === "teacher" || v === "student") return v; } catch { /* ignore */ }
     return "teacher";
   });
-  const [adminMode, setAdminMode] = useState(false);
-  const taps = useRef<{ n: number; at: number }>({ n: 0, at: 0 });
-  const onLogoClick = () => {
-    const now = Date.now();
-    const n = now - taps.current.at <= TAP_GAP_MS ? taps.current.n + 1 : 1;
-    taps.current = { n, at: now };
-    if (n >= ADMIN_TAPS) {
-      taps.current = { n: 0, at: 0 };
-      setAdminMode(true);
-      setLoginAs("admin");
-      setErr(null);
-    }
-  };
-  const tabs = adminMode ? LOGIN_TABS : LOGIN_TABS.filter((t) => t.key !== "admin");
+  const tabs = LOGIN_TABS;
   const tab = tabs.find((t) => t.key === loginAs) ?? tabs[0];
-  const pick = (k: LoginAs) => {
-    setLoginAs(k); setErr(null);
-    if (k !== "admin") { setAdminMode(false); try { localStorage.setItem(TAB_KEY, k); } catch { /* ignore */ } }
-  };
+  const pick = (k: LoginAs) => { setLoginAs(k); setErr(null); try { localStorage.setItem(TAB_KEY, k); } catch { /* ignore */ } };
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -216,10 +193,10 @@ function LoginForm({ noAccounts, notice, onRegister }: { noAccounts: boolean; no
     }
   };
   return (
-    <Shell onLogoClick={onLogoClick}>
+    <Shell>
       <h1 className="mt-6 text-2xl font-extrabold text-ink-900">เข้าสู่ระบบ</h1>
       <p className="mt-1 text-sm text-ink-500">เลือกก่อนว่าจะเข้าสู่ระบบในฐานะใคร</p>
-      <div role="tablist" aria-label="เข้าสู่ระบบในฐานะ" className={`mt-5 grid gap-2 ${tabs.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+      <div role="tablist" aria-label="เข้าสู่ระบบในฐานะ" className="mt-5 grid grid-cols-3 gap-2">
         {tabs.map(({ key, label, icon: Icon }) => (
           <button key={key} type="button" role="tab" aria-selected={tab.key === key} onClick={() => pick(key)}
             className={`flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-sm font-semibold transition ${tab.key === key

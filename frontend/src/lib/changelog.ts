@@ -27,6 +27,17 @@ export const KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed", "security",
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.1",
+    date: "2026-12-02",
+    title: { th: "แท็บผู้ดูแลระบบกลับมาแสดงในหน้าเข้าสู่ระบบ", en: "The Administrator tab is back on the login page" },
+    changes: {
+      improved: [
+        { th: "หน้าเข้าสู่ระบบแสดงแท็บ **ครู · นักเรียน · ผู้ดูแลระบบ** ครบทั้ง 3 แท็บ ไม่ต้องคลิกโลโก้เพื่อเปิดแท็บผู้ดูแลระบบอีกต่อไป (ยังต้องใช้ชื่อผู้ใช้และรหัสผ่าน Admin ตามปกติ)",
+          en: "The login page shows all three tabs — **teacher · student · administrator**; no more clicking the logo to reveal the Administrator tab (an Admin username and password are still required)" },
+      ],
+    },
+  },
+  {
     version: "1.3.0",
     date: "2026-12-02",
     title: { th: "หน้าตั้งค่าการจัดตาราง · น้องไทม์ใช้ค่าตั้งเดียวกัน · Export ข้อมูลดิบ (รหัส)",
