@@ -134,3 +134,16 @@ export interface EditCheck {
 }
 export interface EditTarget { status: "ok" | "conflict" | "current"; mode?: "move" | "swap"; partner?: string | null; room_id?: string; room_name?: string; room_changed?: boolean; reasons?: { constraint_id: string; description: string }[] }
 export interface EditTargets { entry_id: string; slots: Record<string, EditTarget> }
+
+// ---- Teacher change requests — mirrors backend/app/change_requests.py
+export type RequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+export interface ReqSlot { slot_id: string; day: string | null; period: number | null; label: string; time: string; room_id: string; room_name: string }
+export interface ChangeRequest {
+  id: number; created_at: string; status: RequestStatus; requested_by: string; teacher_id: string; teacher_name: string;
+  subject_id: string; subject_name: string; class_id: string; class_name: string; entry_id: string;
+  from: ReqSlot; to: ReqSlot; swap_entry_id: string | null; reason: string;
+  check: { ok: boolean; violations: EditViolation[]; score_delta: number } | null;
+  decided_by: string | null; decided_at: string | null; decision_note: string | null; applied_version_id: number | null;
+}
+export interface ChangeRequestList { requests: ChangeRequest[]; counts: Record<RequestStatus, number>; can_decide: boolean; can_request: boolean }
+export interface RequestCheck extends EditCheck { swap_entry_id: string | null; to_room_id: string | null }

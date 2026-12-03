@@ -306,3 +306,33 @@ class SubjectColor(Base):
     color: Mapped[str] = mapped_column(String(20))
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+# ---------------------------------------------------------------- Teacher change requests (Admin approves)
+class ChangeRequest(Base):
+    """A teacher asks to move one of their lessons to another period (and/or room). The request is checked for
+    conflicts before it can be sent; an Admin approves (the timetable then changes as a new version, source
+    "request") or rejects it. Plain string ids, no foreign keys: re-importing CSV data never deletes requests."""
+    __tablename__ = "change_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    requested_by: Mapped[str] = mapped_column(String(64))                     # username (or display name)
+    account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    teacher_id: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | approved | rejected | cancelled
+    base_version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    entry_id: Mapped[str] = mapped_column(String(80))                         # <assignment_id>@<slot_id> when sent
+    assignment_id: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[str] = mapped_column(String(32))
+    class_id: Mapped[str] = mapped_column(String(32))
+    from_slot_id: Mapped[str] = mapped_column(String(32))
+    from_room_id: Mapped[str] = mapped_column(String(32))
+    to_slot_id: Mapped[str] = mapped_column(String(32))
+    to_room_id: Mapped[str] = mapped_column(String(32))
+    swap_entry_id: Mapped[str | None] = mapped_column(String(80), nullable=True)  # the lesson it swaps with, if any
+    reason: Mapped[str] = mapped_column(Text)
+    check_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    applied_version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

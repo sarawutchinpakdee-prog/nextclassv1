@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { BarChart3, Bot, CalendarRange, Database, FileUp, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
+import { BarChart3, Bot, CalendarRange, ClipboardList, Database, FileUp, History, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, QrCode, ShieldCheck, UserCog } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
@@ -18,6 +18,7 @@ const NAV = [
   { to: "/timetable", label: "ตารางเรียน", short: "ตาราง", en: "Timetable", icon: CalendarRange, mobile: true },
   { to: "/analytics", label: "วิเคราะห์", short: "วิเคราะห์", en: "Analytics", icon: BarChart3, mobile: true },
   { to: "/history", label: "ประวัติ/เวอร์ชัน", short: "ประวัติ", en: "History", icon: History, mobile: true },
+  { to: "/requests", label: "คำขอเปลี่ยนคาบ", short: "คำขอ", en: "Requests", icon: ClipboardList, admin: true },
   { to: "/share", label: "QR Code", short: "QR", en: "Share", icon: QrCode, admin: true },
   { to: "/copilot", label: "น้องไทม์ AI", short: "น้องไทม์", en: "AI", icon: Bot },
   { to: "/import", label: "นำเข้าข้อมูล", short: "นำเข้า", en: "Import", icon: FileUp, admin: true },

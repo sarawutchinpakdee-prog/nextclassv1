@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiErrorState, EmptyState, PageSkeleton } from "../components/states";
 import TimetableExplorer from "../components/timetable/TimetableExplorer";
+import { TeacherRequests } from "../components/ChangeRequests";
 import { Card, CardHeader, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { filtersFromParams, filtersToParams, fmtDate } from "../lib/timetable";
@@ -35,6 +36,9 @@ export default function MyTimetablePage({ me }: { me: Me }) {
         data.total === 0 ? <EmptyState icon={CalendarRange} title="ยังไม่มีคาบในตารางปัจจุบัน" body="เมื่อผู้ดูแลระบบยืนยันตารางที่มีคาบของคุณ ตารางจะแสดงที่นี่" /> :
         <TimetableExplorer data={data} filters={filters} onFilters={setFilters} lockedPerspective={teacher ? undefined : "group"}
           exportFormats={me.permissions.export_formats as ExportFormat[]} onExport={onExport} />
+      )}
+      {teacher && scope?.found && scope.id && data && data.total > 0 && (
+        <TeacherRequests teacherId={scope.id} entries={data.entries} days={data.days} periods={data.periods} slots={data.slots} />
       )}
     </>
   );

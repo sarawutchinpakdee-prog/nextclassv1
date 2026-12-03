@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .database import init_db
-from .routers import accounts, dashboard, datasets, imports, manual, phase3, phase4, planning, schedules, system
+from .routers import accounts, change_requests, dashboard, datasets, imports, manual, phase3, phase4, planning, schedules, system
 
 settings = get_settings()
 logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -71,7 +71,7 @@ async def unhandled_error(request: Request, exc: Exception):
 
 
 for r in (system.router, accounts.router, datasets.router, imports.router, dashboard.router, schedules.router, phase3.router, phase4.router,
-          planning.router, manual.router):
+          planning.router, manual.router, change_requests.router):
     app.include_router(r, prefix="/api")
 
 

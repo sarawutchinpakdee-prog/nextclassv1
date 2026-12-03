@@ -2,6 +2,7 @@ import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
   ShareCreate, ShareLink, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
+  ChangeRequest, ChangeRequestList, RequestCheck,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -147,6 +148,16 @@ export const api = {
     request<EditTargets>("/manual-edit/targets", json({ entry_id, placements, base_version_id })),
   editApply: (placements: Placement[], base_version_id: number | null, note?: string) =>
     request<{ version_id: number; version_no: number; changes: number }>("/manual-edit/apply", json({ placements, base_version_id, note: note || null })),
+  // ---- Teacher change requests
+  changeRequests: (status?: string) => request<ChangeRequestList>(`/change-requests${status ? `?status=${status}` : ""}`),
+  requestOptions: (entry_id: string) => request<EditTargets>(`/change-requests/options?entry_id=${encodeURIComponent(entry_id)}`),
+  requestCheck: (entry_id: string, to_slot_id: string, to_room_id?: string | null) =>
+    request<RequestCheck>("/change-requests/check", json({ entry_id, to_slot_id, to_room_id: to_room_id || null })),
+  requestCreate: (entry_id: string, to_slot_id: string, reason: string, to_room_id?: string | null) =>
+    request<ChangeRequest>("/change-requests", json({ entry_id, to_slot_id, reason, to_room_id: to_room_id || null })),
+  requestCancel: (id: number) => request<ChangeRequest>(`/change-requests/${id}/cancel`, { method: "POST" }),
+  requestApprove: (id: number, note?: string) => request<ChangeRequest & { version_no: number }>(`/change-requests/${id}/approve`, json({ note: note || null })),
+  requestReject: (id: number, note?: string) => request<ChangeRequest>(`/change-requests/${id}/reject`, json({ note: note || null })),
   shareList: () => request<ShareLink[]>("/share"),
   shareCreate: (body: ShareCreate) => request<ShareLink>("/share", json(body)),
   shareRevoke: (id: number) => request<ShareLink>(`/share/${id}/revoke`, { method: "POST" }),

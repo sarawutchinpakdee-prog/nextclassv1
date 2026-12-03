@@ -12,6 +12,7 @@ import ImportPage from "./pages/ImportPage";
 import LoginPage, { ChangePasswordPage } from "./pages/LoginPage";
 import MyTimetablePage, { AccountPage } from "./pages/MyTimetablePage";
 import PublicViewerPage from "./pages/PublicViewerPage";
+import RequestsPage from "./pages/RequestsPage";
 import SharePage from "./pages/SharePage";
 import TimetablePage from "./pages/TimetablePage";
 import UsersPage from "./pages/UsersPage";
@@ -46,6 +47,7 @@ function AuthGate() {
         <Route path="/timetable" element={<TimetablePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/history" element={<HistoryPage />} />
+        <Route path="/requests" element={<RequestsPage />} />
         <Route path="/share" element={<SharePage />} />
         <Route path="/import" element={<ImportPage />} />
         <Route path="/data" element={<DataPage />} />
