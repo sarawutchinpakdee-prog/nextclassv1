@@ -378,6 +378,84 @@ def _clean(report: Report, key: str) -> list[dict[str, Any]]:
     return res.clean_rows if res is not None else []
 
 
+# ------------------------------------------------------------------------------------------- suggested values
+def _mins(t: str) -> int | None:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", (t or "").strip())
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def _hhmm(n: int) -> str | None:
+    return f"{n // 60:02d}:{n % 60:02d}" if 0 <= n < 24 * 60 else None
+
+
+def new_id(value: str, taken: set[str]) -> str:
+    """An id like `value` that nobody uses: T003 -> T020 (after the highest T0xx), R-101 -> R-102, ABC -> ABC-2."""
+    taken_k = {_id_key(x) for x in taken}
+    m = re.fullmatch(r"(.*?)(\d+)", value.strip())
+    if m:
+        prefix, digits = m.group(1), m.group(2)
+        nums = [int(mm.group(1)) for x in taken if (mm := re.fullmatch(re.escape(prefix) + r"(\d+)", x.strip()))]
+        n = max(nums + [int(digits)]) + 1
+        while _id_key(f"{prefix}{n:0{len(digits)}d}") in taken_k:
+            n += 1
+        return f"{prefix}{n:0{len(digits)}d}"
+    n = 2
+    while _id_key(f"{value.strip()}-{n}") in taken_k:
+        n += 1
+    return f"{value.strip()}-{n}"
+
+
+def suggestions(issue: dict[str, Any], rows: list[dict[str, Any]], report: Report) -> list[dict[str, Any]]:
+    """One-click values for the "แก้เอง" dialog that do not clash with anything: an unused id / room number, a free
+    period number, times that do not overlap, the allowed limit ... Each: {filename, line, set: {column: value}, label}."""
+    own = next((r for r in rows if r["line"] == issue.get("row") and r["dataset"] == issue["dataset"]), None)
+    if own is None:
+        return []
+    code, ds, v = issue["code"], issue["dataset"], own["values"]
+    out: list[dict[str, Any]] = []
+
+    def add(values: dict[str, str], label: str) -> None:
+        if any(v.get(k, "") != x for k, x in values.items()):
+            out.append({"filename": own["filename"], "line": own["line"], "set": values, "label": label})
+
+    spec = SPECS[ds]
+    if code == "duplicate_key":
+        pk = spec.primary_key
+        taken = {str(r[pk]) for r in _clean(report, ds) if r.get(pk) is not None}
+        nid = new_id(v.get(pk, ""), taken)
+        add({pk: nid}, f"{'เลขห้อง' if ds == 'rooms' else 'รหัส'}ใหม่ที่ไม่ซ้ำ: {nid}")
+    elif code in ("duplicate_combination", "slot_duplicate_period") and ds == "timeslots":
+        day = DAY_ALIASES.get((v.get("day") or "").strip().upper(), (v.get("day") or "").strip())
+        used = {r["period"] for r in _clean(report, "timeslots") if r.get("day") == day and r.get("period") is not None}
+        free = (max(used) + 1) if used else 1
+        add({"period": str(free)}, f"คาบที่ยังไม่มีในวันนี้: คาบ {free}")
+    elif code == "slot_overlap" and (m := re.search(r"\((\d\d:\d\d)–(\d\d:\d\d)\) ซ้อนกับคาบ \S+ \((\d\d:\d\d)–(\d\d:\d\d)\)", issue["message"])):
+        a_end, b_start, b_end = _mins(m.group(2)), _mins(m.group(3)), _mins(m.group(4))
+        if None not in (a_end, b_start, b_end) and b_end > b_start:
+            s, e = _hhmm(a_end), _hhmm(a_end + (b_end - b_start))
+            if s and e:
+                add({"start_time": s, "end_time": e}, f"เวลาที่ไม่ซ้อน: {s}–{e}")
+    elif code == "slot_time_order":
+        start = _mins(v.get("start_time", ""))
+        lens = Counter(e - s for r in _clean(report, "timeslots")
+                       if (s := _mins(str(r.get("start_time") or ""))) is not None
+                       and (e := _mins(str(r.get("end_time") or ""))) is not None and e > s)
+        if start is not None:
+            n = lens.most_common(1)[0][0] if lens else 50
+            if e := _hhmm(start + n):
+                add({"end_time": e}, f"เวลาสิ้นสุดตามความยาวคาบปกติ ({n} นาที): {e}")
+    elif code.startswith("invalid_") and issue.get("column") and (col := spec.column(issue["column"])) and col.type == "int":
+        if "ไม่เกิน" in issue["message"] and col.max is not None:
+            add({col.name: str(col.max)}, f"ค่าสูงสุดที่อนุญาต: {col.max}")
+        elif "ไม่น้อยกว่า" in issue["message"] and col.min is not None:
+            add({col.name: str(col.min)}, f"ค่าต่ำสุดที่อนุญาต: {col.min}")
+    elif code == "practice_exceeds_periods" and v.get("periods_per_week"):
+        add({"practice_periods": v["periods_per_week"]}, f"คาบปฏิบัติเท่ากับคาบ/สัปดาห์: {v['periods_per_week']}")
+    if issue.get("suggestion") and issue.get("column") and (m := _QUOTED.search(issue["suggestion"])):
+        add({issue["column"]: m.group(1)}, f"ใช้ค่าที่ระบบแนะนำ: {m.group(1)}")
+    return out
+
+
 def _result(db: Session, before: dict[str, Any], current: list[tuple[str, bytes]], fixes: list[Fix]) -> dict[str, Any]:
     from .services import validate_uploads
 
@@ -388,8 +466,8 @@ def _result(db: Session, before: dict[str, Any], current: list[tuple[str, bytes]
         "fixes": [asdict(f) for f in fixes],
         "before": before,
         "report": rep,
-        "manual": [{**i, "reason": _manual(i), "rows": related_rows(i, tables, after)}
-                   for i in rep["issues"] if i["severity"] == "error"],
+        "manual": [{**i, "reason": _manual(i), "rows": rows, "suggestions": suggestions(i, rows, after)}
+                   for i in rep["issues"] if i["severity"] == "error" for rows in [related_rows(i, tables, after)]],
         "files": [{"filename": n, "content": d.decode("utf-8-sig")} for n, d in current],
     }
 

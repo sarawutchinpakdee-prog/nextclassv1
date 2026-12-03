@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, ClipboardList, Loader2, MoveRight, Send, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, ClipboardList, Loader2, MoveRight, Send, Wand2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { DAY_TH, cn } from "../lib/meta";
@@ -189,21 +189,30 @@ export function AdminRequests({ onChanged }: { onChanged?: () => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
-  async function decide() {
+  // the timetable changed after the request was sent and it now clashes: offer the suggested fix
+  const [clash, setClash] = useState<{ message: string; sug: Awaited<ReturnType<typeof api.requestSuggest>> | null } | null>(null);
+  const close = () => { setDeciding(null); setClash(null); };
+  async function decide(useSuggestion = false) {
     if (!deciding) return;
     setBusy(true);
     try {
       if (deciding.approve) {
-        const r = await api.requestApprove(deciding.r.id, note.trim());
-        setToast({ kind: "success", message: `อนุมัติคำขอ #${r.id} แล้ว ตารางเปลี่ยนเป็นเวอร์ชัน ${r.version_no}` });
+        const r = await api.requestApprove(deciding.r.id, note.trim(), useSuggestion);
+        setToast({ kind: "success", message: `อนุมัติคำขอ #${r.id} แล้ว ตารางเปลี่ยนเป็นเวอร์ชัน ${r.version_no}` + (useSuggestion ? " (ปรับตามการแก้ไขที่แนะนำ)" : "") });
       } else {
         await api.requestReject(deciding.r.id, note.trim());
         setToast({ kind: "success", message: `ปฏิเสธคำขอ #${deciding.r.id} แล้ว` });
       }
-      setDeciding(null); setNote(""); reload(); onChanged?.();
+      close(); setNote(""); reload(); onChanged?.();
     } catch (e) {
-      setDeciding(null);
-      setToast({ kind: "error", message: errText(e) });
+      if (deciding.approve && !useSuggestion && e instanceof ApiError && e.code === "conflict") {
+        const message = errText(e);
+        setClash({ message, sug: null });
+        try { setClash({ message, sug: await api.requestSuggest(deciding.r.id) }); } catch { /* keep the message only */ }
+      } else {
+        close();
+        setToast({ kind: "error", message: errText(e) });
+      }
       reload();
     } finally { setBusy(false); }
   }
@@ -231,13 +240,35 @@ export function AdminRequests({ onChanged }: { onChanged?: () => void }) {
             ))}
           </ul>
         )}
-      <Modal open={!!deciding} onClose={() => !busy && setDeciding(null)} title={deciding?.approve ? "อนุมัติคำขอเปลี่ยนคาบ" : "ปฏิเสธคำขอเปลี่ยนคาบ"}
+      <Modal open={!!deciding} onClose={() => !busy && close()} title={deciding?.approve ? "อนุมัติคำขอเปลี่ยนคาบ" : "ปฏิเสธคำขอเปลี่ยนคาบ"}
         footer={<>
-          <button className="btn-ghost" onClick={() => setDeciding(null)} disabled={busy}>ยกเลิก</button>
-          <button className={deciding?.approve ? "btn-primary" : "btn bg-rose-600 text-white hover:bg-rose-700"} onClick={decide} disabled={busy}>
-            {busy ? "กำลังดำเนินการ..." : deciding?.approve ? "อนุมัติและปรับตาราง" : "ปฏิเสธคำขอ"}
-          </button>
+          <button className="btn-ghost" onClick={close} disabled={busy}>ยกเลิก</button>
+          {clash ? (
+            <button className="btn-primary" onClick={() => decide(true)} disabled={busy || !clash.sug?.usable}>
+              <Wand2 size={16} /> {busy ? "กำลังดำเนินการ..." : "อนุมัติตามการแก้ไขที่แนะนำ"}
+            </button>
+          ) : (
+            <button className={deciding?.approve ? "btn-primary" : "btn bg-rose-600 text-white hover:bg-rose-700"} onClick={() => decide()} disabled={busy}>
+              {busy ? "กำลังดำเนินการ..." : deciding?.approve ? "อนุมัติและปรับตาราง" : "ปฏิเสธคำขอ"}
+            </button>
+          )}
         </>}>
+        {clash && (
+          <div className="mb-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900">
+            <div className="flex items-start gap-1.5 font-semibold"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> {clash.message}</div>
+            {!clash.sug ? <div className="flex items-center gap-1.5 text-ink-500"><Loader2 size={13} className="animate-spin" /> กำลังหาเวลา/ห้องที่ว่าง...</div>
+              : clash.sug.usable && clash.sug.to ? (
+                <div className="rounded-lg bg-white/80 px-2.5 py-2 text-ink-700">
+                  <div className="font-bold text-sage-800">การแก้ไขที่แนะนำ (ไม่ชนกัน)</div>
+                  {clash.sug.changes.map((c) => (
+                    <div key={c.entry_id} className="mt-0.5" data-no-i18n>
+                      {c.subject_id}: {DAY_TH[c.from.day]} {c.from.period} · {c.from.room_name} → <b>{DAY_TH[c.to.day]} {c.to.period} · {c.to.room_name}</b>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="text-rose-700">ไม่พบเวลา/ห้องที่ว่างสำหรับคำขอนี้ — ปฏิเสธแล้วให้ครูเลือกคาบใหม่</div>}
+          </div>
+        )}
         <p className="text-sm text-ink-700">{deciding?.approve ? "ระบบจะตรวจการชนกับตารางปัจจุบันอีกครั้ง แล้วบันทึกเป็นเวอร์ชันใหม่ (ย้อนกลับได้ที่หน้าประวัติ)" : "ครูจะเห็นสถานะ ไม่อนุมัติ พร้อมหมายเหตุนี้"}</p>
         <label className="mt-3 block text-xs font-semibold text-ink-600">หมายเหตุถึงครู (ไม่บังคับ)
           <input className="mt-1 w-full rounded-xl border border-sage-100 bg-white/80 px-3 py-2 text-sm" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />

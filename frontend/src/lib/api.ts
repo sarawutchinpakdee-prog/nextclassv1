@@ -2,7 +2,7 @@ import { filtersToParams } from "./timetable";
 import type {
   AnalyticsData, CompareData, ExportFormat, ExportView, FilterState, HistoryData, HistVersion, Overview, PublicData, RunSel,
   ShareCreate, ShareLink, SheetSettings, SubjectColors, TimetableData, VersionDetail, Placement, EditCheck, EditTargets,
-  ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution, BreakInfo,
+  ChangeRequest, ChangeRequestList, RequestCheck, Leave, LeaveList, SubCandidate, Substitution, BreakInfo, EditSuggest,
 } from "./types4";
 import type {
   ChatResponse, CopilotStatus, Dashboard, DatasetInfo, DynamicConstraintRow, Health, ImportLog, ImportResult, Me, Proposal,
@@ -160,6 +160,9 @@ export const api = {
     request<EditCheck>("/manual-edit/check", json({ placements, base_version_id })),
   editTargets: (entry_id: string, placements: Placement[], base_version_id: number | null) =>
     request<EditTargets>("/manual-edit/targets", json({ entry_id, placements, base_version_id })),
+  /** Suggested fix for the conflicts the edits caused (free room / nearest free period / back where it was). */
+  editSuggest: (placements: Placement[], base_version_id: number | null) =>
+    request<EditSuggest>("/manual-edit/suggest", json({ placements, base_version_id })),
   editApply: (placements: Placement[], base_version_id: number | null, note?: string) =>
     request<{ version_id: number; version_no: number; changes: number }>("/manual-edit/apply", json({ placements, base_version_id, note: note || null })),
   // ---- Teacher change requests
@@ -170,7 +173,10 @@ export const api = {
   requestCreate: (entry_id: string, to_slot_id: string, reason: string, to_room_id?: string | null) =>
     request<ChangeRequest>("/change-requests", json({ entry_id, to_slot_id, reason, to_room_id: to_room_id || null })),
   requestCancel: (id: number) => request<ChangeRequest>(`/change-requests/${id}/cancel`, { method: "POST" }),
-  requestApprove: (id: number, note?: string) => request<ChangeRequest & { version_no: number }>(`/change-requests/${id}/approve`, json({ note: note || null })),
+  requestApprove: (id: number, note?: string, useSuggestion = false) =>
+    request<ChangeRequest & { version_no: number }>(`/change-requests/${id}/approve`, json({ note: note || null, use_suggestion: useSuggestion })),
+  /** A request that now clashes: the suggested fix (free room / nearest free period). */
+  requestSuggest: (id: number) => request<EditSuggest & { usable: boolean; to: EditSuggest["placements"][number] | null }>(`/change-requests/${id}/suggest`, { method: "POST" }),
   requestReject: (id: number, note?: string) => request<ChangeRequest>(`/change-requests/${id}/reject`, json({ note: note || null })),
   // ---- Teacher leave & substitute teaching
   leaves: () => request<LeaveList>("/substitutions/leaves"),

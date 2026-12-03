@@ -139,3 +139,39 @@ def test_students_and_viewers_have_no_access(world):
     s = bearer(c.post("/api/auth/change-password", json={"current_password": r["temporary_password"], "new_password": STRONG},
                       headers=bearer(t)).json()["access_token"])
     assert c.get("/api/change-requests", headers=s).status_code == 403
+
+
+def test_clash_after_request_can_be_approved_with_the_suggested_fix(world):
+    """The data changes after a request is sent, so it now clashes: the Admin gets a suggested fix (free room /
+    nearest free period) and can approve with it."""
+    from app import models
+    from app.database import SessionLocal
+
+    c, adm, t1, _ = world
+    x = target = None
+    for e in (e for e in c.get("/api/timetable", headers=adm).json()["entries"] if e["teacher_id"] == "T1"):
+        target, slots = _ok_target(c, t1, e["id"])
+        if target:
+            x = e
+            break
+    if x is None:
+        pytest.skip("no free period for T1 in this solution")
+    rid = c.post("/api/change-requests", json={"entry_id": x["id"], "to_slot_id": target, "reason": "ไปอบรม"}, headers=t1).json()["id"]
+    # meanwhile the requested room became unusable: TINY seats 10, the group has 30 -> room clash (H10)
+    with SessionLocal() as db:
+        db.get(models.ChangeRequest, rid).to_room_id = "TINY"
+        db.commit()
+    r = c.post(f"/api/change-requests/{rid}/approve", headers=adm)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "conflict"
+    assert c.post(f"/api/change-requests/{rid}/suggest", headers=t1).status_code == 403
+    s = c.post(f"/api/change-requests/{rid}/suggest", headers=adm)
+    assert s.status_code == 200, s.text
+    s = s.json()
+    assert s["usable"] and s["changes"][0]["how"] == "room" and s["to"]["slot_id"] == target and s["to"]["room_id"] != "TINY"
+    r = c.post(f"/api/change-requests/{rid}/approve", json={"use_suggestion": True}, headers=adm)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "approved" and "แนะนำ" in body["decision_note"] and body["to"]["room_id"] == s["to"]["room_id"]
+    aid = x["id"].split("@")[0]
+    assert any(e["assignment_id"] == aid and e["slot_id"] == target and e["room_id"] == s["to"]["room_id"]
+               for e in c.get("/api/timetable", headers=adm).json()["entries"])

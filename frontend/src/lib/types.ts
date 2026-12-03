@@ -205,5 +205,6 @@ export interface AutofixResult {
 
 /** A file row a person can edit to fix an error left over by auto-fix (line = line in the file as sent). */
 export interface FixRow { dataset: string; filename: string; line: number; values: Record<string, string>; focus: string | null }
-export type ManualIssue = Issue & { reason: string; rows: FixRow[] };
+export interface FixSuggestion { filename: string; line: number; set: Record<string, string>; label: string }
+export type ManualIssue = Issue & { reason: string; rows: FixRow[]; suggestions: FixSuggestion[] };
 export type FixEdit = { filename: string; line: number; column: string; value: string } | { filename: string; line: number; delete: true };

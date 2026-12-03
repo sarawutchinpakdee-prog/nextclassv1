@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Download, Hand, Loader2, Pencil, Save, Trash2, Wand2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Download, Hand, Lightbulb, Loader2, Pencil, Save, Trash2, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { DATASET_META, cn } from "../lib/meta";
 import type { AutofixResult, DatasetInfo, FixEdit, FixRow, ManualIssue } from "../lib/types";
@@ -103,11 +103,17 @@ function FixDialog({ issue, specs, onClose, onSave }: {
   const [del, setDel] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // "หมายถึง 'T013' หรือไม่?" -> one-click use of the suggested value in the error's own row and column
-  const suggested = issue.suggestion?.match(/'([^']+)'/)?.[1];
-  const own = issue.rows.find((r) => r.line === issue.row && r.dataset === issue.dataset);
-
   const set = (r: FixRow, c: string, v: string) => setVals((x) => ({ ...x, [key(r)]: { ...x[key(r)], [c]: v } }));
+  // suggested values from the server that clash with nothing (new unused id / room number, free period, times
+  // that do not overlap, the allowed limit, "หมายถึง 'T013'") -> filled in with one click, still editable
+  const [picked, setPicked] = useState<number | null>(null);
+  function fillSuggestion(i: number) {
+    const s = issue.suggestions[i];
+    const k = `${s.filename}:${s.line}`;
+    setVals((x) => ({ ...x, [k]: { ...x[k], ...s.set } }));
+    setDel((x) => ({ ...x, [k]: false }));
+    setPicked(i);
+  }
 
   async function save() {
     const edits: FixEdit[] = [];
@@ -130,10 +136,19 @@ function FixDialog({ issue, specs, onClose, onSave }: {
         <div className="font-semibold" data-no-i18n>{issue.message}</div>
         <div className="mt-0.5 text-ink-600">{issue.reason}</div>
       </div>
-      {suggested && own && own.focus && (
-        <button type="button" className="btn-ghost mt-2 px-3 py-1.5 text-xs" onClick={() => set(own, own.focus!, suggested)}>
-          {`ใช้ค่าที่แนะนำ: ${suggested}`}
-        </button>
+      {issue.suggestions.length > 0 && (
+        <div className="mt-2 rounded-xl border border-sage-200 bg-sage-50/70 p-2">
+          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-sage-800"><Lightbulb size={14} /> การแก้ไขที่แนะนำ (ไม่ซ้ำ/ไม่ชนกับข้อมูลอื่น)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {issue.suggestions.map((s, i) => (
+              <button key={i} type="button" onClick={() => fillSuggestion(i)}
+                className={cn("rounded-lg border px-2.5 py-1 text-xs font-semibold transition",
+                  picked === i ? "border-sage-600 bg-sage-600 text-white" : "border-sage-200 bg-white text-sage-800 hover:border-sage-400")}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       {err && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
 

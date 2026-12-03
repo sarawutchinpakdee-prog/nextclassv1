@@ -58,6 +58,8 @@ class CreateBody(RequestBody):
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     note: str | None = Field(None, max_length=500)
+    # approve with the suggested fix (free room / nearest free period), worked out again on the server
+    use_suggestion: bool = False
 
 
 def _get(db: Session, rid: int, user: User) -> models.ChangeRequest:
@@ -126,11 +128,21 @@ def cancel(rid: int, db: Session = Depends(get_db), user: User = Depends(teacher
     return cr.to_dict(req, load_lookups(db))
 
 
+@router.post("/{rid}/suggest")
+def suggest(rid: int, db: Session = Depends(get_db), user: User = Depends(admin_only)) -> dict[str, Any]:
+    """A request that now clashes (the timetable changed after it was sent): the suggested fix. Nothing is saved."""
+    req = _get(db, rid, user)
+    try:
+        return cr.suggest(db, req)
+    except ProposalError as exc:
+        raise _err(exc) from None
+
+
 @router.post("/{rid}/approve")
 def approve(rid: int, body: Decision | None = None, db: Session = Depends(get_db), user: User = Depends(admin_only)) -> dict[str, Any]:
     req = _get(db, rid, user)
     try:
-        v = cr.approve(db, user, req, body.note if body else None)
+        v = cr.approve(db, user, req, body.note if body else None, use_suggestion=bool(body and body.use_suggestion))
     except ProposalError as exc:
         raise _err(exc) from None
     return {**cr.to_dict(req, load_lookups(db)), "version_no": v.version_no}

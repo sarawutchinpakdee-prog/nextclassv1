@@ -71,3 +71,30 @@ def test_manual_edits_fix_the_rest(client):
     bad = client.post("/api/import/edit", files=fixed, data={"edits": json.dumps([{"filename": "nope.csv", "line": 2, "delete": True}])},
                       headers=ADMIN)
     assert bad.status_code == 422
+
+
+def test_suggested_values_do_not_clash(client):
+    """The "แก้เอง" dialog offers values that clash with nothing: a free period, non-overlapping times, a new id."""
+    import json
+
+    from app.autofix import new_id
+
+    assert new_id("T003", {"T001", "T003", "T019"}) == "T020" and new_id("R-101", {"R-101", "R-102"}) == "R-103"
+    assert new_id("LAB", {"LAB"}) == "LAB-2"
+    csv_text = ("slot_id,day,period,start_time,end_time,slot_type\n"
+                "MON-1,MON,1,08:00,09:00,class\n"
+                "MON-2,MON,2,08:30,09:30,class\n"        # overlaps period 1
+                "MON-3,MON,3,10:00,11:00,class\n"
+                "MON-3B,MON,3,11:00,12:00,class\n")      # period 3 twice on Monday
+    files = [("files", ("timeslots.csv", csv_text.encode(), "text/csv"))]
+    d = client.post("/api/import/autofix", files=files, headers=ADMIN).json()
+    sug = {m["code"]: m["suggestions"] for m in d["manual"]}
+    over = sug["slot_overlap"][0]
+    assert over["set"] == {"start_time": "09:00", "end_time": "10:00"} and over["line"] == 3
+    dup = next(s for code, ss in sug.items() if code in ("duplicate_combination", "slot_duplicate_period") for s in ss)
+    assert dup["set"] == {"period": "4"}
+    # applying the suggestions leaves no timeslot error
+    edits = [{"filename": s["filename"], "line": s["line"], "column": k, "value": v} for s in (over, dup) for k, v in s["set"].items()]
+    fixed = [("files", (f["filename"], f["content"].encode("utf-8"), "text/csv")) for f in d["files"]]
+    e = client.post("/api/import/edit", files=fixed, data={"edits": json.dumps(edits)}, headers=ADMIN).json()
+    assert not [m for m in e["manual"] if m["dataset"] == "timeslots"], [m["message"] for m in e["manual"]]

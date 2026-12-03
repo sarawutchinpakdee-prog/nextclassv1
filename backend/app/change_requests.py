@@ -103,28 +103,55 @@ def cancel(db: Session, user: User, req: models.ChangeRequest) -> None:
     db.commit()
 
 
-def approve(db: Session, user: User, req: models.ChangeRequest, note: str | None) -> models.ScheduleVersion:
-    _pending(req)
-    ctx = EditContext(db)
+def _request_placements(ctx: EditContext, req: models.ChangeRequest) -> dict[str, dict[str, str]]:
     if req.entry_id not in ctx.by_id or (req.swap_entry_id and req.swap_entry_id not in ctx.by_id):
         raise ProposalError(409, "คาบเดิมในคำขอถูกย้ายไปแล้วในตารางปัจจุบัน จึงอนุมัติไม่ได้ ให้ปฏิเสธแล้วให้ครูส่งใหม่", "stale")
     pl = {req.entry_id: {"slot_id": req.to_slot_id, "room_id": req.to_room_id}}
     if req.swap_entry_id:
         pl[req.swap_entry_id] = {"slot_id": req.from_slot_id, "room_id": ctx.by_id[req.swap_entry_id]["room_id"]}
-    pl = ctx.clean(pl)
+    return ctx.clean(pl)
+
+
+def suggest(db: Session, req: models.ChangeRequest) -> dict[str, Any]:
+    """When the timetable changed after the request was sent and it now clashes: the nearest fix (a free room at the
+    requested period, or the nearest free period). `usable` = the lesson still moves and nothing clashes."""
+    _pending(req)
+    ctx = EditContext(db)
+    s = ctx.suggest(_request_placements(ctx, req))
+    main = next((p for p in s["placements"] if p["entry_id"] == req.entry_id), None)
+    return {**s, "usable": bool(s["ok"] and main), "to": main}
+
+
+def approve(db: Session, user: User, req: models.ChangeRequest, note: str | None,
+            use_suggestion: bool = False) -> models.ScheduleVersion:
+    _pending(req)
+    ctx = EditContext(db)
+    pl = _request_placements(ctx, req)
+    adjusted = ""
+    if use_suggestion:   # approve with the suggested fix (worked out again now, never taken from the client)
+        s = ctx.suggest(pl)
+        pl = {p["entry_id"]: {"slot_id": p["slot_id"], "room_id": p["room_id"]} for p in s["placements"]}
+        if not s["ok"] or req.entry_id not in pl:
+            raise ProposalError(409, "ไม่พบการแก้ไขที่ทำให้คำขอนี้ไม่ชน — ปฏิเสธแล้วให้ครูเลือกคาบใหม่", "no_suggestion")
+        pl = ctx.clean(pl)
+        to = pl[req.entry_id]
+        adjusted = f" (ปรับตามการแก้ไขที่แนะนำ: {_slot_text(to['slot_id'], load_lookups(db))['label']} ห้อง {to['room_id']})"
     res = ctx.check(pl)
     if not res["ok"]:
         req.check_result = _summary(res)
         db.commit()
         raise ProposalError(409, f"ตอนนี้คำขอนี้ชนกับตารางปัจจุบัน {len(res['violations'])} จุด (ตารางเปลี่ยนไปหลังส่งคำขอ) จึงอนุมัติไม่ได้",
                             "conflict")
+    if adjusted:   # the request now records where the lesson really went
+        req.to_slot_id, req.to_room_id = pl[req.entry_id]["slot_id"], pl[req.entry_id]["room_id"]
     lk = load_lookups(db)
     label = _lesson_label(req, lk)
     v = ctx.save(pl, user, source="request", action="change_request.approve",
-                 note=f"อนุมัติคำขอเปลี่ยนคาบ #{req.id} ของ {req.teacher_id}: {label}", details={"request_id": req.id},
-                 commit=False)
+                 note=f"อนุมัติคำขอเปลี่ยนคาบ #{req.id} ของ {req.teacher_id}: {label}{adjusted}",
+                 details={"request_id": req.id, "suggested_fix": bool(adjusted)}, commit=False)
     req.status, req.decided_by, req.decided_at = "approved", user.name, _now()
-    req.decision_note, req.applied_version_id = (note or "").strip()[:500] or None, v.id
+    req.decision_note = (((note or "").strip() + adjusted).strip()[:500]) or None
+    req.applied_version_id = v.id
     db.commit()
     return v
 

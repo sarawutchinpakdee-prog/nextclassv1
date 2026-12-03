@@ -181,3 +181,11 @@ export interface SubCandidate { teacher_id: string; teacher_name: string; depart
 /** GET /schedules/breaks — "break" = a break on every day, "mixed" = on some days only. */
 export interface BreakPeriod { period: number; start_time: string; end_time: string; state: "break" | "mixed" | "class"; activity: boolean }
 export interface BreakInfo { periods: BreakPeriod[]; max_consecutive_periods: number }
+
+/** POST /manual-edit/suggest — how = "room" (free room, same period) | "move" (nearest free period) | "revert". */
+export interface EditPos { slot_id: string; day: string; period: number; room_id: string; room_name: string }
+export interface EditSuggest {
+  ok: boolean;
+  changes: { entry_id: string; subject_id: string; class_id: string; how: "room" | "move" | "revert"; from: EditPos; to: EditPos }[];
+  placements: { entry_id: string; slot_id: string; room_id: string; room_name: string }[];
+}
